@@ -15,9 +15,12 @@ South Park The Stick of Truth:
   death_link: false             # ktoś ginie - giniecie wszyscy
   missable_chests: true         # skrzynki z miejsc "tylko raz" (nic ważnego w nich nie ma)
   progression_depth: no_finale  # anywhere / no_finale / town_only - jak głęboko leżą ważne rzeczy
+  fight_checks: 0               # tyle wygranych walk to lokacje (0-60); tylko drobiazgi i pułapki
+  replace_enemy_loot: true      # wtedy przeciwnicy nie upuszczają gratów ani sprzętu
   reroll_stores: true           # losowa broń i zbroje w sklepach, bez powtórek
   randomize_key_items: off      # off / in_your_house / anywhere (po mieście albo u kumpli): strój gota, serowy, klucze
-  chest_loot: small_extra       # only_archipelago / small_extra (drobiazg też dla Ciebie) / vanilla (cały zwykły łup)
+  chest_loot: archipelago_item  # archipelago_item (podpisana rzecz w środku) / small_extra / vanilla
+  chest_extra_items: 2         # ile dodatkowych rzeczy może wylosować skrzynka (0-4); 2 = razem od 1 do 3
   # --- przedmioty ---
   auto_equip: false             # najnowsza broń, łuk i część zbroi zakładają się same i nie da się ich zdjąć
   obtainable_gear_only: false   # losuj tylko sprzęt, który da się zdobyć w zwykłej grze (bez DLC i testowych)
@@ -27,7 +30,7 @@ South Park The Stick of Truth:
   random_armor: 168              # losowa część zbroi ze wszystkich 168 (0-168)
   dyes: true                    # 9 dodatkowych barwników
   weapon_patches: true          # słabsze naszywki
-  money_percent: 15             # ile % mikstur zamienić w drobną kasę (0-40)
+  money_percent: 5              # ile % mikstur zamienić w drobną kasę (0-40)
   trap_percent: 0               # % mikstur jako pułapki: kradzież kasy, zabawkowy miecz (nie przy auto_equip), zły efekt w walce (0-30)
   bonus_percent: 0              # % mikstur jako bonusy: dobry efekt na następną walkę (0-30)
   # --- umiejętności ---

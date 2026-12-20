@@ -363,6 +363,29 @@ fn main() {
     step();
     assert_eq!(std::fs::read_to_string(next_to_exe.with_file_name("sp_ap_stats.txt")).unwrap(), "2 0\n");
     std::fs::remove_file(&ini).unwrap();
+    // Wygrana walka to lokacja; krótka albo przegrana się nie liczy, a limit podaje klient.
+    let checks = next_to_exe.with_file_name("sp_ap_checks.txt");
+    let fights = || std::fs::read_to_string(&checks).unwrap_or_default().lines().filter(|l| l.starts_with("fight_")).count();
+    std::fs::write(next_to_exe.with_file_name("sp_ap_fights.txt"), "1\n").unwrap();
+    let brawl = |rounds: u32, health: f64| {
+        set_health(100.0);
+        fight(true);
+        for _ in 0..rounds {
+            step();
+        }
+        set_health(health);
+        fight(false);
+        step();
+    };
+    brawl(1, 100.0);
+    assert_eq!(fights(), 0, "przerywnik to nie walka");
+    brawl(8, 0.0);
+    assert_eq!(fights(), 0, "przegrana sie nie liczy");
+    brawl(8, 50.0);
+    assert_eq!(fights(), 1);
+    brawl(8, 50.0);
+    assert_eq!(fights(), 1, "ponad limit nie zaliczamy");
+    std::fs::remove_file(next_to_exe.with_file_name("sp_ap_fights.txt")).unwrap();
     // DeathLink: własny upadek w walce zgłoszony, cudza śmierć zeruje życie i nie wraca echem.
     let died = next_to_exe.with_file_name("sp_ap_died.txt");
     std::fs::write(next_to_exe.with_file_name("sp_ap_deathlink"), "1").unwrap();

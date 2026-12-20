@@ -96,14 +96,19 @@ Wartości: true / false. Domyślnie: true.
 Dziewięć dodatkowych kolorów barwników.
 
 ### Kasa zamiast mikstur (%) (`money_percent`)
-Wartości: 0-40. Domyślnie: 15.
+Wartości: 0-40. Domyślnie: 5.
 
 Jaka część mikstur zamienia się w drobną kasę (3, 5 albo 10 dolarów).
 
 ### Zawartość skrzynek (`chest_loot`)
-Wartości: only_archipelago / small_extra / vanilla. Domyślnie: small_extra.
+Wartości: archipelago_item / small_extra / vanilla. Domyślnie: archipelago_item.
 
-Co znajdujesz w skrzynce poza rzeczą z Archipelago (ta idzie do Ciebie albo do kumpla). only_archipelago: nic więcej. small_extra: dla Ciebie drobiazg - kilka dolarów albo mała mikstura. vanilla: cały zwykły łup z gry. Skrzynki questowe i specjalne zawsze zostają bez zmian.
+Co widzisz w skrzynce. archipelago_item: rzecz z Archipelago (plus 0-2 drobiazgi), podpisaną tak jak to, co dostajesz (np. "Chopesz wyznawcy" albo "Dla Kumpel: Mothwing Cloak"). small_extra: to samo, a mod dorzuca Ci drobiazg. vanilla: cały zwykły łup z gry. Klucze i rzeczy z zadań zostają, chyba że je losujesz.
+
+### Dodatkowe rzeczy w skrzynce (max) (`chest_extra_items`)
+Wartości: 0-4. Domyślnie: 2.
+
+Ile dodatkowych drobiazgów (mikstury, graty na sprzedaż) może wylosować jedna skrzynka, obok rzeczy z Archipelago. 2 = w skrzynce od 1 do 3 rzeczy. 0 = tylko rzecz z Archipelago.
 
 ## 5. Pułapki i ekipa
 
@@ -147,9 +152,21 @@ Czy w Twoich sklepach mogą leżeć kluczowe rzeczy kumpli. Wyłączone: tylko d
 ## Ekipa na start
 
 ### Rzeczy kumpli na Twoim starcie (`friend_items_at_start`)
-Wartości: lista nazw. Domyślnie: [].
+Wartości: lista. Domyślnie: [].
 
 Rzeczy kumpli, które mają leżeć w Twoich pierwszych skrzynkach (dom), żeby nie czekali na nie pół gry. Wpisz nazwy z ich gier, np. ["Mothwing_Cloak"] (dash z Hollow Knighta). Najwyżej 4.
+
+## Walki
+
+### Wygrane walki jako lokacje (`fight_checks`)
+Wartości: 0-60. Domyślnie: 0.
+
+Tyle wygranych walk to lokacje Archipelago (0 = wyłączone). Leżą w nich tylko drobiazgi i pułapki, więc walkę można spokojnie ominąć i nic ważnego nie przepadnie.
+
+### Podmień łup z przeciwników (`replace_enemy_loot`)
+Wartości: true / false. Domyślnie: true.
+
+Gdy walki są lokacjami: przeciwnicy nie upuszczają gratów ani sprzętu - zamiast tego jest rzecz z Archipelago. Kasa, mikstury i przedmioty z zadań wypadają jak zwykle.
 
 ## 7. Umiejętności
 

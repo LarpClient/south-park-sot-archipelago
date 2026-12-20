@@ -47,6 +47,8 @@ Wszystkie opcje opisane są w **[docs/OPCJE.md](docs/OPCJE.md)**. Przydatne dla 
 - **Insert** albo klik w panel w rogu otwiera menu (myszka, strzałki, Enter, Esc, kółko). **Delete** chowa panel.
 - Karty: Panel, Ułatwienia, Tracker, Historia, Hinty, Ekipa, Klucze, Status, Sklep, Zadania, Efekty, Ulepszenia.
 - Ułatwienia w walce są domyślnie wyłączone.
+- W skrzynce leży dokładnie to, co dostajesz; rzeczy dla kumpli są podpisane ("Dla Ktoś: ..."). Przy wielu graczach część ma tylko napis "Archipelago: Ktoś".
+- Ile dodatkowych rzeczy może być w skrzynce, ustawia `chest_extra_items` (domyślnie razem 1-3).
 
 ![Menu i panel](docs/menu.png)
 
@@ -65,8 +67,9 @@ Uruchom instalator i kliknij **NIE**. Zapisy zostają.
 
 ## Stan projektu - czytaj przed graniem
 Logika jest sprawdzana symulacjami generowania, ale **nikt jeszcze nie przeszedł całej gry z modem**.
-Niesprawdzone w prawdziwej grze: licznik obrażeń, tempo walki, część ułatwień, klucze dane przez mod
-w zamkniętych drzwiach, gry w językach innych niż polski.
+Sprawdzone w prawdziwej grze: skrzynki, sklepy, zdejmowanie etykiet, licznik obrażeń.
+Niesprawdzone: tempo walki, walki jako lokacje, część ułatwień, klucze dane przez mod w zamkniętych drzwiach,
+kasa ze skrzynek, gry w językach innych niż polski.
 
 Coś nie działa? Załóż [zgłoszenie](../../issues) i dołącz `sp_ap.log` z folderu gry, wersję moda
 i swój YAML. Przed wysłaniem przejrzyj log: zawiera ścieżki z Twojego komputera.

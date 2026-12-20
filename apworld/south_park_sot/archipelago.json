@@ -1,7 +1,7 @@
 {
   "game": "South Park The Stick of Truth",
   "minimum_ap_version": "0.6.4",
-  "world_version": "1.19.0",
+  "world_version": "1.25.0",
   "authors": ["LarpClient"],
   "version": 7,
   "compatible_version": 7

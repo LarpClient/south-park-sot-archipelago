@@ -3,6 +3,7 @@
 //! życiu gracza, które znamy z funkcji gry. Jak się nie uda, licznik po prostu milczy.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -168,7 +169,8 @@ pub fn health(read: Read, object: usize, path: Path) -> Option<(f64, f64)> {
         read(start + at, &mut bytes[..size]).then(|| number(&bytes, 0, path.double)).flatten()
     };
     let (now, max) = (value(path.current)?, value(path.max)?);
-    (max >= 1.0 && max < 1_000_000.0 && now >= 0.0 && now <= max * 1.5).then_some((now, max))
+    // obiekty z jednym punktem życia to rekwizyty do rozbicia, nie postacie
+    (max > 1.5 && max < 1_000_000.0 && now >= 0.0 && now <= max * 1.5).then_some((now, max))
 }
 
 /// Liczby z jednej walki.
@@ -225,9 +227,16 @@ struct Order {
     max: f64,
 }
 static ORDER: Mutex<Option<Order>> = Mutex::new(None);
+/// Gra potwierdziła koniec walki. Sama cisza nie wystarcza: w walce skrypty potrafią milczeć długo.
+static ENDED: AtomicBool = AtomicBool::new(false);
+
+pub fn ended() {
+    ENDED.store(true, SeqCst);
+}
 
 /// Wołane z gry co pół sekundy, dopóki trwa walka.
 pub fn fighting(current: f64, max: f64) {
+    ENDED.store(false, SeqCst);
     let Ok(mut order) = ORDER.lock() else { return };
     let start = order.is_none();
     *order = Some(Order { seen: Instant::now(), current, max });
@@ -299,15 +308,16 @@ fn worker() {
     let mut meter = Meter::default();
     let mut scanned = Instant::now();
     let mut tries = 0;
-    let (mut dumped, mut wrong) = (false, 0u32);
+    let mut dumped = false;
     loop {
         std::thread::sleep(Duration::from_millis(80));
         let Some((current, max, idle)) = ORDER.lock().ok().and_then(|o| o.as_ref().map(|o| (o.current, o.max, o.seen.elapsed()))) else { continue };
         let Some(table) = table else { return };
-        if idle > Duration::from_millis(1600) {
+        if ENDED.load(SeqCst) || idle > Duration::from_secs(120) {
             tries = 0;
             // koniec walki: chowamy licznik i zapominamy liczby
             if !found.is_empty() {
+                crate::log(&format!("licznik obrazen: koniec walki, zadane {} w {} ciosach, otrzymane {}", meter.dealt, meter.hits, meter.taken));
                 (meter, found) = (Meter::default(), Vec::new());
                 if let Some(path) = &file {
                     let _ = std::fs::remove_file(path);
@@ -334,22 +344,20 @@ fn worker() {
             }
         }
         let Some(layout) = path else { continue };
-        // Zły układ wychodzi na jaw, gdy życie gracza przestaje się zgadzać z tym, co mówi gra.
-        let mine = health(read, player, layout).map(|(now, _)| now);
-        wrong = if mine.is_some_and(|now| (now - current).abs() > 1.0) { wrong + 1 } else { 0 };
-        if wrong > 20 {
-            crate::log(&format!("licznik obrazen: uklad nie pasuje ({mine:?} wobec {current}), szukam dalej"));
-            (path, wrong, meter) = (None, 0, Meter::default());
-            continue;
-        }
         // gracz mógł dostać nowy obiekt (nowa mapa) - rozpoznajemy go po życiu
         if !found.contains(&player) {
             player = found.iter().copied().find(|&o| health(read, o, layout).is_some_and(|(n, m)| (n - current).abs() < 0.5 && (m - max).abs() < 0.5)).unwrap_or(0);
         }
         let readings: Vec<(usize, f64, f64)> = found.iter().filter_map(|&o| health(read, o, layout).map(|(n, m)| (o, n, m))).collect();
+        let before = (meter.hits, meter.taken);
         if let Some(path) = &file {
             // zapisujemy przy zmianie i gdy pliku jeszcze nie ma
-            if meter.sample(&readings, player) || !path.exists() {
+            let changed = meter.sample(&readings, player);
+            // pierwsze trafienia zapisujemy w logu - po nich widać, czy licznik liczy to, co trzeba
+            if (meter.hits, meter.taken) != before && meter.hits < 40 {
+                crate::log(&format!("licznik obrazen: cios {} (razem {}), otrzymane {}", meter.hit, meter.dealt, meter.taken));
+            }
+            if changed || !path.exists() {
                 let _ = std::fs::write(path, meter.text());
             }
         }

@@ -126,6 +126,9 @@ unsafe fn number(function: &str, amx: usize, value: u64) -> Option<u32> {
 unsafe fn grant(amx: usize, kind: &str, name: &str, count: u64) -> bool {
     match kind {
         "give" => invoke("give_item", amx, name, &[count, 0]).is_some(), // tak woła to sama gra
+        // gotówka ze skrzynki nie wpada do portfela sama, więc dopisujemy ją jak zwykłą
+        "chest" if name == "cash" => number("give_money", amx, count).is_some(),
+        "chest" => true, // leżało w skrzynce, gracz już to podniósł
         "unlock" => invoke("unlockable_give_to_player", amx, name, &[count]).is_some(),
         "money" => number("give_money", amx, count).is_some(),
         "trap" if name == "money" => number("take_money", amx, count).is_some(),
@@ -202,10 +205,38 @@ unsafe fn shop(amx: usize) {
     }
 }
 
+/// Kiedy ostatnio otwarto skrzynkę: przez chwilę po tym częściej szukamy etykiet w ekwipunku.
+static OPENED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Rzecz w skrzynce to tylko etykieta (prawdziwy przedmiot dostarcza Archipelago) - po wzięciu znika.
+unsafe fn labels(amx: usize) {
+    static NEXT: Mutex<usize> = Mutex::new(0);
+    let Some(list) = file("sp_ap_labels.txt").and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+    let tokens: Vec<&str> = list.lines().filter(|t| !t.is_empty() && t.len() < BUFFER - 1).collect();
+    if tokens.is_empty() {
+        return;
+    }
+    let fresh = OPENED.lock().is_ok_and(|o| o.is_some_and(|t| t.elapsed() < Duration::from_secs(45)));
+    // po otwarciu skrzynki sprawdzamy wszystkie, a na co dzień po kilka na obieg
+    let many = if fresh { tokens.len() } else { 6.min(tokens.len()) };
+    let Ok(mut next) = NEXT.lock() else { return };
+    for _ in 0..many {
+        let token = tokens[*next % tokens.len()];
+        *next = next.wrapping_add(1);
+        if invoke("has_item", amx, token, &[]).is_some_and(|v| v != 0) {
+            invoke("remove_item", amx, token, &[]);
+            crate::log("etykieta ze skrzynki zabrana");
+        }
+    }
+}
+
 /// Ile otwartych skrzynek czeka na drobiazg dla Ciebie (opcja "Zawartość skrzynek").
 static CHESTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 pub fn chest_opened() {
+    if let Ok(mut opened) = OPENED.lock() {
+        *opened = Some(Instant::now());
+    }
     if file("sp_ap_bonus.txt").is_some_and(|p| p.exists()) {
         CHESTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
@@ -241,6 +272,17 @@ pub fn objective(name: &str, active: bool) {
     let text: String = tasks[skip..].iter().map(|t| format!("{t}\n")).collect();
     if text != old {
         let _ = std::fs::write(path, text);
+    }
+}
+
+/// Kolejna wygrana walka jako lokacja, dopóki są jeszcze wolne (liczbę podaje klient).
+fn won_fight() {
+    let limit: usize = file("sp_ap_fights.txt").and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    let done = file("sp_ap_checks.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let next = done.lines().filter(|l| l.starts_with("fight_")).count() + 1;
+    if next <= limit {
+        crate::spy::record(&format!("fight_{next}"));
     }
 }
 
@@ -296,6 +338,7 @@ struct Fight {
     down: bool,
     /// druga szansa już zużyta w tej walce
     saved: bool,
+    since: Option<Instant>,
 }
 static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
 
@@ -319,16 +362,36 @@ unsafe fn heal(amx: usize, player: u64, value: f64) {
     }
 }
 
+static IN_FIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Czy trwa walka (dla panelu).
+pub fn fighting() -> bool {
+    IN_FIGHT.load(SeqCst)
+}
+
 /// Ułatwienia w walce (włączane w menu, zakładka Ułatwienia) i licznik walk oraz upadków.
 unsafe fn combat(amx: usize) {
     let settings = file("sp_ap_overlay.ini").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
     let on = |key: &str| settings.lines().any(|l| l.strip_prefix(key).is_some_and(|v| v.trim() == "=1"));
     let fighting = in_combat(amx);
+    IN_FIGHT.store(fighting, SeqCst);
     // szybkość walki: 0..3 = 1x, 1.25x, 1.5x, 2x
     let speed = settings.lines().find_map(|l| l.strip_prefix("combat_speed=")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
     crate::speed::set(if fighting { [100, 125, 150, 200][speed.min(3)] } else { 100 });
     let Ok(mut guard) = FIGHT.lock() else { return };
     let fight = guard.get_or_insert_with(Fight::default);
+    if !fighting && fight.fighting {
+        crate::damage::ended();
+        // Krótkie "walki" to przerywniki; przegrana (życie 0) się nie liczy.
+        let long = fight.since.take().is_some_and(|t| t.elapsed() >= Duration::from_secs(4));
+        let alive = with_name("object_get_by_tag", amx, "_player_1", &[], &[])
+            .filter(|&h| h != 0)
+            .and_then(|player| health("health_get_current", amx, player))
+            .is_some_and(|now| now > 0.0);
+        if long && alive {
+            won_fight();
+        }
+    }
     if !fighting && !fight.fighting {
         return;
     }
@@ -357,6 +420,7 @@ unsafe fn combat(amx: usize) {
 
     if fighting && !fight.fighting {
         stats.0 += 1;
+        fight.since = Some(Instant::now());
         fight.saved = false;
         fight.down = false;
         if on("fight_bonus") {
@@ -455,7 +519,26 @@ unsafe fn auto_equip(amx: usize) {
     }
 }
 
+/// Seed, dla którego gra wczytała skrzynki przy starcie (klient zapisuje go po ich ułożeniu).
+fn loaded_seed() -> &'static str {
+    static SEED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SEED.get_or_init(|| {
+        file("sp_ap_lootseed.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default().trim().to_string()
+    })
+}
+
+/// "chest" znaczy "gracz podniósł to ze skrzynki". Gdy gra ruszyła przed ułożeniem skrzynek, leżało tam
+/// co innego, więc dajemy normalnie - inaczej rzecz by przepadła.
+fn actual_kind<'a>(kind: &'a str, name: &str, seed: &str, loaded: &str) -> &'a str {
+    match kind {
+        "chest" if seed != loaded && name == "cash" => "money",
+        "chest" if seed != loaded => "give",
+        other => other,
+    }
+}
+
 fn run(amx: usize) {
+    let loaded = loaded_seed();
     let Ok(mut last) = LAST.lock() else { return };
     if last.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
         return;
@@ -465,6 +548,7 @@ fn run(amx: usize) {
     unsafe { effects(amx) };
     unsafe { death_link(amx) };
     unsafe { shop(amx) };
+    unsafe { labels(amx) };
     unsafe { chest_bonus(amx) };
     unsafe { auto_equip(amx) };
     let Some((seed, items)) = queue() else { return };
@@ -505,6 +589,7 @@ fn run(amx: usize) {
     // Po jednej rzeczy na obieg (2 na sekundę): seria kilkunastu naraz potrafi wywalić grę.
     for index in at..items.len().min(at + 1) {
         let (kind, name, count) = &items[index];
+        let kind = actual_kind(kind, name, &seed, loaded);
         // Pułapek nie powtarzamy po wczytaniu. Rzecz, przy której gra padła, pomijamy.
         let skip = (kind == "trap" && index < progress.high) || progress.attempt == index + 1;
         progress.attempt = index + 1;
@@ -527,5 +612,18 @@ fn run(amx: usize) {
                 sync.file_only = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::actual_kind;
+
+    #[test]
+    fn chest_items_are_given_when_the_game_had_other_chests() {
+        assert_eq!(actual_kind("chest", "item_x", "a-1", "a-1"), "chest");
+        assert_eq!(actual_kind("chest", "item_x", "a-1", ""), "give");
+        assert_eq!(actual_kind("chest", "cash", "a-1", "b-1"), "money");
+        assert_eq!(actual_kind("give", "item_x", "a-1", ""), "give");
     }
 }

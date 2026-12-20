@@ -111,6 +111,21 @@ class RandomizeKeyItems(Choice):
     default = 0
 
 
+class FightChecks(Range):
+    """Tyle wygranych walk to lokacje Archipelago (0 = wyłączone). Leżą w nich tylko drobiazgi i pułapki,
+    więc walkę można spokojnie ominąć i nic ważnego nie przepadnie."""
+    display_name = "Wygrane walki jako lokacje"
+    range_start = 0
+    range_end = 60
+    default = 0
+
+
+class ReplaceEnemyLoot(DefaultOnToggle):
+    """Gdy walki są lokacjami: przeciwnicy nie upuszczają gratów ani sprzętu - zamiast tego jest rzecz
+    z Archipelago. Kasa, mikstury i przedmioty z zadań wypadają jak zwykle."""
+    display_name = "Podmień łup z przeciwników"
+
+
 class RerollStores(DefaultOnToggle):
     """Broń i zbroje w sklepach są losowane z całej puli gry. Co trafi do sklepu, nie wypadnie ze skrzynki,
     więc nie dostaniesz dwa razy tego samego. Cztery startowe bronie klas zostają."""
@@ -140,21 +155,32 @@ class MoneyPercent(Range):
     display_name = "Kasa zamiast mikstur (%)"
     range_start = 0
     range_end = 40
-    default = 15
+    default = 5
 
 
 class ChestLoot(Choice):
-    """Co znajdujesz w skrzynce poza rzeczą z Archipelago (ta idzie do Ciebie albo do kumpla).
-    only_archipelago: nic więcej. small_extra: dla Ciebie drobiazg - kilka dolarów albo mała mikstura.
-    vanilla: cały zwykły łup z gry. Skrzynki questowe i specjalne zawsze zostają bez zmian."""
+    """Co widzisz w skrzynce. archipelago_item: rzecz z Archipelago (plus 0-2 drobiazgi), podpisaną tak jak to, co dostajesz
+    (np. "Chopesz wyznawcy" albo "Dla Kumpel: Mothwing Cloak"). small_extra: to samo, a mod dorzuca
+    Ci drobiazg. vanilla: cały zwykły łup z gry. Klucze i rzeczy z zadań zostają, chyba że je losujesz."""
     display_name = "Zawartość skrzynek"
-    option_only_archipelago = 0
+    option_archipelago_item = 0
+    alias_only_archipelago = 0
+    alias_random_items = 0
     option_small_extra = 1
     option_vanilla = 2
-    default = 1
+    default = 0
 
 
 # ---------------------------------------------------------------- pułapki i ekipa
+class ChestExtraItems(Range):
+    """Ile dodatkowych drobiazgów (mikstury, graty na sprzedaż) może wylosować jedna skrzynka, obok rzeczy
+    z Archipelago. 2 = w skrzynce od 1 do 3 rzeczy. 0 = tylko rzecz z Archipelago."""
+    display_name = "Dodatkowe rzeczy w skrzynce (max)"
+    range_start = 0
+    range_end = 4
+    default = 2
+
+
 class TrapPercent(Range):
     """Jaka część całej puli to pułapki: kradzież 5 dolarów, zabawkowy miecz w ręce
     albo zły efekt na następną walkę (krwawienie, słabszy atak, słabsze moce)."""
@@ -272,6 +298,8 @@ class SouthParkOptions(PerGameCommonOptions):
     random_armor: RandomArmor
     obtainable_gear_only: ObtainableGearOnly
     auto_equip: AutoEquip
+    fight_checks: FightChecks
+    replace_enemy_loot: ReplaceEnemyLoot
     reroll_stores: RerollStores
     randomize_key_items: RandomizeKeyItems
     gear_items: GearItems
@@ -279,6 +307,7 @@ class SouthParkOptions(PerGameCommonOptions):
     dyes: Dyes
     money_percent: MoneyPercent
     chest_loot: ChestLoot
+    chest_extra_items: ChestExtraItems
     trap_percent: TrapPercent
     bonus_percent: BonusPercent
     death_link: DeathLink
@@ -300,10 +329,11 @@ GROUPS = [
     OptionGroup("2. Gdzie leżą przedmioty", [MissableChests, ChinpokomonChecks, FriendChecks, QuestChecks,
                                             ProgressionDepth, MissableWarnings]),
     OptionGroup("3. Broń i zbroje", [RandomWeapons, RandomBows, RandomArmor, ObtainableGearOnly, AutoEquip, RerollStores, GearItems]),
-    OptionGroup("4. Inne przedmioty", [WeaponPatches, Dyes, MoneyPercent, ChestLoot]),
+    OptionGroup("4. Inne przedmioty", [WeaponPatches, Dyes, MoneyPercent, ChestLoot, ChestExtraItems]),
     OptionGroup("5. Pułapki i ekipa", [TrapPercent, BonusPercent, DeathLink]),
     OptionGroup("6. Sklep", [Shop, ShopSlots, ShopMaxPrice, ShopProgression]),
     OptionGroup("Ekipa na start", [FriendItemsAtStart]),
+    OptionGroup("Walki", [FightChecks, ReplaceEnemyLoot]),
     OptionGroup("7. Umiejętności", [ShuffleFarts, ShuffleProbeAndDust, GadgetSafety, AbilityPlacement, RandomizeKeyItems]),
     OptionGroup("8. Wygląd", [PanelStyle, Language]),
 ]

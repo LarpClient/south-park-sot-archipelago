@@ -3,6 +3,7 @@
 
 mod abilities;
 mod damage;
+mod display;
 mod deliver;
 mod fix;
 mod frame;
@@ -300,6 +301,10 @@ extern "system" fn DllMain(_module: *const c_void, reason: u32, _reserved: *cons
                 let _ = std::fs::remove_file(fight);
             }
             goal::watch();
+            if let (Some(config), Some(settings)) = (deliver::file("config.ini"), deliver::file("sp_ap_overlay.ini")) {
+                let off = std::fs::read_to_string(settings).is_ok_and(|t| t.lines().any(|l| l.trim() == "borderless=0"));
+                display::prepare(&config, !off);
+            }
             speed::install();
             if std::fs::read_to_string(std::env::current_exe().map(|e| e.with_file_name("sp_ap_overlay.ini")).unwrap_or_default()).map_or(true, |t| !t.contains("preload=0")) {
                 speed::preload();

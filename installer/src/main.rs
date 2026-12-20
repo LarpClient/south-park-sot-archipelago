@@ -105,6 +105,12 @@ fn uninstall(game: &Path, archipelago: Option<&Path>) -> Result<String, String> 
         }
         std::fs::remove_file(marker).map_err(fail)?;
     }
+    // gra wraca do swojego pełnego ekranu
+    let backup = game.join("config.ini.sp_ap_bak");
+    if backup.exists() {
+        std::fs::copy(&backup, game.join("config.ini")).map_err(fail)?;
+        std::fs::remove_file(backup).map_err(fail)?;
+    }
     let dll = game.join("dinput8.dll");
     if ours(&dll) {
         std::fs::remove_file(dll).map_err(fail)?;

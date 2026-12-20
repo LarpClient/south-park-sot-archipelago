@@ -10,6 +10,7 @@ mod pages;
 mod render;
 mod ui;
 mod qol;
+mod skip;
 mod theme;
 mod window;
 #[cfg(test)]

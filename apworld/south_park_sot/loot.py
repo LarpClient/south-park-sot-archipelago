@@ -2,6 +2,7 @@
 Archiwum gry zostaje nietknięte."""
 import mmap
 import os
+import random
 import re
 import struct
 
@@ -94,6 +95,164 @@ def restocked(table: bytes, gear: list) -> bytes:
     return bytes(data)
 
 
+#: rodzaje łupu z przeciwników, które znikają: graty, ozdoby, sprzęt i naszywki. Kasa (2), mikstury (10)
+#: i przedmioty z zadań (24, 32) wypadają jak zwykle.
+ENEMY_JUNK = frozenset({1, 3, 4, 5, 8, 14, 16, 22, 23, 25, 26, 27, 28})
+NOTHING = 0xDEADBF19
+
+
+def item_types(blueprints: bytes, bases: bytes) -> dict:
+    """skrót przedmiotu -> jego rodzaj"""
+    kinds = {}
+    for i in range(struct.unpack_from("<I", bases, 44)[0]):
+        record = struct.unpack_from("<22I", bases, 65816 + 88 * i)
+        kinds[record[0]] = record[2]
+    types = {}
+    for i in range(struct.unpack_from("<I", blueprints, 44)[0]):
+        record = struct.unpack_from("<22I", blueprints, 22376 + 88 * i)
+        types[record[0]] = kinds.get(record[4], kinds.get(record[0]))
+    return types
+
+
+def money_items(blueprints: bytes, types: dict) -> dict:
+    """wartość w dolarach -> skrót przedmiotu-kasy (rodzaj 2; wartość to jego cena)"""
+    found = {}
+    for i in range(struct.unpack_from("<I", blueprints, 44)[0]):
+        item, _, _, value = struct.unpack_from("<4I", blueprints, 22376 + 88 * i)
+        if types.get(item) == 2:
+            found.setdefault(value, item)
+    return found
+
+
+def quiet_enemies(table: bytes, types: dict) -> bytes:
+    """Tabele łupu przeciwników (enc_*): graty i sprzęt zamienia na "nic"."""
+    data = bytearray(table)
+    for i in range(struct.unpack_from("<I", table, 44)[0]):
+        record = 173484 + 76 * i
+        _, _, length, width = struct.unpack_from("<4I", table, record)
+        if width != 32 or length >= 32 or table[record + 16:record + 20] != b"enc_":
+            continue
+        first, count = struct.unpack_from("<2I", table, record + 68)
+        for position in range(count if count < 200 else 0):
+            at = 22716 + 48 * (first // 4 + position) + 16
+            if at + 4 <= 173484 and types.get(struct.unpack_from("<I", table, at)[0]) in ENEMY_JUNK:
+                struct.pack_into("<I", data, at, NOTHING)
+    return bytes(data)
+
+
+BASES = "global\\loot_system\\base_item_blueprints.ogd"
+
+
+def scrubbed(table: bytes, tokens: set, filler: int) -> bytes:
+    """Atrapy (sklepy, etykiety) to prawdziwe graty z gry - usuwamy je z całego łupu poza sklepami,
+    inaczej znaleziony grat nazywałby się jak rzecz z Archipelago i mod by go zabrał."""
+    data = bytearray(table)
+    for i in range(struct.unpack_from("<I", table, 44)[0]):
+        record = 173484 + 76 * i
+        _, _, length, width = struct.unpack_from("<4I", table, record)
+        if width == 32 and length < 32 and table[record + 16:record + 22] == b"store_":
+            continue
+        first, count = struct.unpack_from("<2I", table, record + 68)
+        for position in range(count if count < 200 else 0):
+            at = 22716 + 48 * (first // 4 + position) + 16
+            if at + 4 <= 173484 and struct.unpack_from("<I", table, at)[0] in tokens:
+                struct.pack_into("<I", data, at, filler)
+    return bytes(data)
+
+
+def labelled(table: bytes, types: dict, contents: dict, moved: set = frozenset(), placed: set = None,
+             extras: dict = None) -> bytes:
+    """W skrzynce leży rzecz z Archipelago (przedmiot albo etykieta), dorzucone drobiazgi z `extras` i rzeczy
+    z zadań, których nie losujemy. Miejsca po starej zawartości wszystkich skrzynek dzielimy na nowo, bo
+    część miała tylko jedno. `placed` zbiera obsłużone skrzynki; `moved`: (skrzynka, pozycja) poszło gdzie indziej."""
+    data = bytearray(table)
+    chests, runs = [], []
+    for i in range(struct.unpack_from("<I", table, 44)[0]):
+        record = 173484 + 76 * i
+        _, _, length, width = struct.unpack_from("<4I", table, record)
+        name = table[record + 16:record + 16 + length].decode("latin1") if width == 32 and length < 32 else ""
+        if name not in contents:
+            continue
+        first, count = struct.unpack_from("<2I", table, record + 68)
+        if not 0 < count < 200:
+            continue
+        keep = []
+        for position in range(count):
+            at = 22716 + 48 * (first // 4 + position)
+            if (name, position) not in moved and types.get(struct.unpack_from("<I", table, at + 16)[0]) in (24, 32):
+                keep.append(table[at:at + 48])
+        start = 22716 + 48 * (first // 4)
+        chests.append((name, record, table[start:start + 48], keep))
+        runs.append([first // 4, count])
+    runs.sort()
+    joined = []  # wolne odcinki wpisów: [pierwszy, ile]
+    for first, count in runs:
+        if joined and joined[-1][0] + joined[-1][1] == first:
+            joined[-1][1] += count
+        else:
+            joined.append([first, count])
+    spare = sum(count for _, count in joined) - sum(1 + len(keep) for *_, keep in chests)
+    wanted = []
+    for name, record, template, keep in chests:
+        bonus = list((extras or {}).get(name, ()))[:max(spare, 0)]
+        spare -= len(bonus)
+        items = [contents[name], *bonus]
+        bodies = [template[:4] + struct.pack("<IIIIiiI", 0x42C80000, 1, 0, item, -1, -1, 0) + template[32:]
+                  for item in items] + keep
+        wanted.append((name, record, bodies))
+    for name, record, bodies in sorted(wanted, key=lambda row: -len(row[2])):
+        while True:
+            fits = [run for run in joined if run[1] >= len(bodies)]
+            if fits or len(bodies) <= 1:
+                break
+            bodies = bodies[:-1]  # poszatkowane miejsce: ta skrzynka dostaje o drobiazg mniej
+        if not fits:
+            continue
+        run = min(fits, key=lambda r: r[1])
+        first = run[0]
+        run[0] += len(bodies)
+        run[1] -= len(bodies)
+        for position, body in enumerate(bodies):
+            at = 22716 + 48 * (first + position)
+            data[at:at + 48] = struct.pack("<I", position) + body[4:]
+        struct.pack_into("<2I", data, record + 68, first * 4, len(bodies))
+        if placed is not None:
+            placed.add(name)
+    return bytes(data)
+
+
+#: dorzucane do skrzynek: zwykłe graty (na sprzedaż) i mikstury, które i tak leżą w łupie tej gry
+BONUS_TYPES = (1, 10)
+
+
+def bonus_items(table: bytes, types: dict, tokens: set) -> list:
+    found = set()
+    for i in range(struct.unpack_from("<I", table, 44)[0]):
+        record = 173484 + 76 * i
+        first, count = struct.unpack_from("<2I", table, record + 68)
+        for position in range(count if count < 200 else 0):
+            item = struct.unpack_from("<I", table, 22716 + 48 * (first // 4 + position) + 16)[0]
+            if types.get(item) in BONUS_TYPES and item not in tokens:
+                found.add(item)
+    return sorted(found)
+
+
+def bonuses(chests: list, items: list, types: dict, salt: str, most: int = 2) -> dict:
+    """skrzynka -> od 0 do `most` różnych drobiazgów; ta sama rozgrywka losuje to samo"""
+    potions = [item for item in items if types.get(item) == 10]
+    junk = [item for item in items if types.get(item) != 10]
+    found = {}
+    for chest in chests:
+        rng = random.Random(f"{salt}:{chest}")
+        picked = []
+        for _ in range(rng.randrange(most + 1)):
+            pool = potions if potions and (rng.random() < 0.4 or not junk) else junk
+            if pool:
+                picked.append(rng.choice(pool))
+        found[chest] = list(dict.fromkeys(picked))
+    return found
+
+
 def cheap_outfits(blueprints: bytes) -> list:
     """(skrót, nowa cena) dla strojów, które gra każe założyć w zadaniach."""
     try:
@@ -162,7 +321,8 @@ def strings_target(game_dir: str, code: str) -> str:
 
 
 
-def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: list = ()) -> str:
+def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: list = (),
+          quiet: bool = False, labels: list = (), placed: set = None, salt: str = "", extra: int = 2) -> str:
     """Układa podmienione pliki w data\\: puste skrzynki i towar w sklepach (z nazwami). `offers` to lista
     (skrót atrapy, id nazwy, id opisu, nazwa, opis, cena, numer miejsca). Zwraca komunikat, jeśli coś się zmieniło."""
     target, marker = os.path.join(game_dir, TARGET), os.path.join(game_dir, MARKER)
@@ -171,7 +331,7 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
     ours = os.path.exists(marker)
     if os.path.exists(target) and not ours:
         return "W data\\ jest już inna tabela łupu (inny mod?) - nie ruszam." if enabled or offers or gear else ""
-    if not enabled and not offers and not gear:
+    if not enabled and not offers and not gear and not quiet and not labels:
         if not ours:
             return ""
         for path in (target, *names_targets, prices_target, marker):
@@ -181,15 +341,43 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
 
     table = read_entry(os.path.join(game_dir, "data_archive.oaf"), ENTRY)
     changed = 0
-    if enabled:
+    archive = os.path.join(game_dir, "data_archive.oaf")
+    types = {}
+    if quiet or labels:
+        types = item_types(read_entry(archive, BLUEPRINTS), read_entry(archive, BASES))
+    tokens = set()
+    if offers or labels:
+        from .labels import LABELS
+        from .shop import FILLER_HASH, TOKENS
+        tokens = {row[1] for row in LABELS} | {row[1] for row in TOKENS}
+    if enabled and not labels:
         table, changed = emptied(table, chests)
+    if quiet:
+        table = quiet_enemies(table, types)
+    if tokens:
+        table = scrubbed(table, tokens, FILLER_HASH)
+    if labels:
+        contents = {row[0]: row[1] for row in labels}
+        moved = {(store, position) for store, position, item in gear if not item and store in contents}
+        # prawdziwe przedmioty (bez nazwy do podmiany): kasa to przedmiot o tej wartości z gry
+        cash = money_items(read_entry(archive, BLUEPRINTS), types)
+        for chest, item in list(contents.items()):
+            if isinstance(item, tuple):  # ("cash", kwota)
+                contents[chest] = cash[min(cash, key=lambda value: (abs(value - item[1]), value))]
+        extras = bonuses(sorted(contents), bonus_items(table, types, tokens), types, salt, extra)
+        table = labelled(table, types, contents, moved, placed, extras)
+        gear = [row for row in gear if row[0] not in contents]
     files = {}
+    names = {}
     if offers:
         from .quest import SPOTS
         table = stocked(table, [SPOTS[o[6]] for o in offers], [o[0] for o in offers])
-        names = {}
         for _, name_id, text_id, name, text, _, _ in offers:
             names[name_id], names[text_id] = name, text
+    for _, _, name_id, text_id, name, text in labels:
+        if name_id is not None:
+            names[name_id], names[text_id] = name, text
+    if names:
         # nazwy podmieniamy w każdym języku, który jest w tej kopii gry
         for code in languages(game_dir):
             texts = read_entry(os.path.join(game_dir, f"data_localized_{code}.oaf"), STRINGS)
@@ -201,6 +389,7 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
     blueprints = read_entry(os.path.join(game_dir, "data_archive.oaf"), BLUEPRINTS)
     prices = dict(cheap_outfits(blueprints))
     prices.update({o[0]: o[5] for o in offers})
+    prices.update({row[1]: 0 for row in labels if row[2] is not None})
     files[prices_target] = priced(blueprints, prices)
     if all(os.path.exists(p) and open(p, "rb").read() == data for p, data in files.items()):
         return ""
@@ -210,7 +399,7 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(data)
-    if not offers:
+    if not names:
         for path in names_targets:
             if os.path.exists(path):
                 os.remove(path)
@@ -219,6 +408,8 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
         parts.append("przelosowałem sprzęt w sklepach")
     if changed:
         parts.append(f"usunąłem zwykły łup z {changed} skrzynek")
+    if labels:
+        parts.append(f"włożyłem rzeczy z Archipelago do {len(labels)} skrzynek")
     if offers:
         parts.append(f"wstawiłem {len(offers)} rzeczy do sklepów")
     return ("Gotowe: " + " i ".join(parts) + ". Jeśli gra jest włączona, uruchom ją ponownie.").replace("Gotowe: u", "Gotowe: U").replace("Gotowe: w", "Gotowe: W")

@@ -118,6 +118,71 @@ class Feed(unittest.TestCase):
         gear = [["store_cartman_clyde", 8, 1], ["store_bum", 1, 2], ["store_pta", 3, 4]]
         self.assertEqual(feed.safe_gear(gear, {("store_cartman_clyde", 8)}, [("store_pta", 3)]), [["store_bum", 1, 2]])
 
+    def test_enemy_junk_disappears_but_money_stays(self):
+        import importlib.util, pathlib, struct
+        spec = importlib.util.spec_from_file_location("loot", pathlib.Path(feed.__file__).with_name("loot.py"))
+        loot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loot)
+        table = bytearray(173484 + 76)
+        struct.pack_into("<I", table, 44, 1)
+        struct.pack_into("<4I", table, 173484, 0, 0, 5, 32)
+        table[173484 + 16:173484 + 21] = b"enc_x"
+        struct.pack_into("<2I", table, 173484 + 68, 0, 2)
+        struct.pack_into("<I", table, 22716 + 16, 111)
+        struct.pack_into("<I", table, 22716 + 48 + 16, 222)
+        out = loot.quiet_enemies(bytes(table), {111: 1, 222: 2})
+        self.assertEqual(struct.unpack_from("<I", out, 22716 + 16)[0], loot.NOTHING)
+        self.assertEqual(struct.unpack_from("<I", out, 22716 + 48 + 16)[0], 222)
+
+    def test_chest_holds_exactly_the_labelled_item(self):
+        import importlib.util, pathlib, struct
+        spec = importlib.util.spec_from_file_location("loot", pathlib.Path(feed.__file__).with_name("loot.py"))
+        loot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loot)
+        table = bytearray(173484 + 76)
+        struct.pack_into("<I", table, 44, 1)
+        struct.pack_into("<4I", table, 173484, 0, 0, 7, 32)
+        table[173484 + 16:173484 + 23] = b"chest_x"
+        struct.pack_into("<2I", table, 173484 + 68, 0, 3)
+        for i, item in enumerate((111, 222, 333)):
+            struct.pack_into("<I", table, 22716 + 48 * i + 16, item)
+        types = {111: 1, 222: 24, 333: 10}
+        out = loot.labelled(bytes(table), types, {"chest_x": 999})
+        self.assertEqual(struct.unpack_from("<I", out, 173484 + 72)[0], 2)
+        self.assertEqual([struct.unpack_from("<I", out, 22716 + 48 * i + 16)[0] for i in range(2)], [999, 222])
+        out = loot.labelled(bytes(table), types, {"chest_x": 999}, {("chest_x", 1)})
+        self.assertEqual(struct.unpack_from("<I", out, 173484 + 72)[0], 1)
+        out = loot.scrubbed(bytes(table), {111}, 999)
+        self.assertEqual(struct.unpack_from("<I", out, 22716 + 16)[0], 999)
+
+    def test_labels_name_what_you_get(self):
+        self.assertEqual(feed.chest_label("Kris", "Twoje", True), "Kris")
+        self.assertEqual(feed.chest_label("Mothwing Cloak", "Kumpel", False), "Dla Kumpel: Mothwing Cloak")
+        wanted = [("a", "X", "K"), ("b", "Y", "K"), ("c", "X", "K"), ("d", "Z", "K")]
+        got = feed.assign_labels(wanted, 3)
+        self.assertEqual(got["a"], got["c"])
+        self.assertEqual(got["d"][1], "Archipelago: K")
+
+    def test_items_taken_from_chests_are_not_given_twice(self):
+        grants = {"Miecz": ("give", "wpn_x", 1), "Kasa": ("money", "cash", 5)}
+        lines = feed.item_lines(["Miecz", "Kasa", "Miecz"], [], grants, keys=["1:10", "1:11", "2:10"], inchest={"1:10", "1:11"})
+        self.assertEqual(lines, ["chest wpn_x 1", "chest cash 5", "give wpn_x 1"])
+        self.assertEqual(feed.latest_per_slot(["chest wpn_x 1"], {"wpn_x": "weapon"}), ["wpn_x"])
+        keys = {"Klucz": ("set", ("k",), 1)}
+        self.assertEqual(feed.item_lines(["Klucz"], [], keys, keys=["1:9"], inchest={"1:9"}), ["chest k 1"])
+
+    def test_chest_bonus_respects_the_limit_and_repeats(self):
+        import pathlib
+        import runpy
+        bonuses = runpy.run_path(str(pathlib.Path(feed.__file__).with_name("loot.py")))["bonuses"]
+        types = {1: 10, 2: 1, 3: 1, 4: 1, 5: 1}
+        chests = [f"chest_{i}" for i in range(200)]
+        for most in (0, 2, 4):
+            got = bonuses(chests, list(types), types, "seed", most)
+            self.assertEqual(got, bonuses(chests, list(types), types, "seed", most))
+            self.assertEqual(max(len(v) for v in got.values()), most)
+            self.assertTrue(all(len(set(v)) == len(v) for v in got.values()))
+
     def test_keeps_newest_backups(self):
         names = [f"20260101-0000{i:02} a.sav" for i in range(12)]
         self.assertEqual(feed.backups_to_remove(names[::-1]), names[:2])

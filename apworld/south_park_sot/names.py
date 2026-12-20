@@ -50,7 +50,15 @@ GRANTS = {name: ("give", game_id, 1) for name, game_id in GEAR + FILLER}
 for group in (ABILITIES, DYES, MONEY, TRAPS, PATCH_ITEMS, RANDOM_GEAR, BONUSES):
     GRANTS.update(group)
 
+from .fixes import MISSING, REPLACE
 from .keys import KEY_ITEMS as _KEYS
+
+# nazwy, których gra nie zna, podmieniamy na to, co naprawdę da się dać
+for _name, (_kind, _what, _count) in list(GRANTS.items()):
+    if _kind == "give" and _what in REPLACE:
+        GRANTS[_name] = ("give", REPLACE[_what], _count)
+    elif _kind == "give" and _what in MISSING:
+        GRANTS[_name] = ("money", "cash", 10)
 
 GRANTS.update({name: ("set", ids, 1) for name, ids in _KEYS.items()})
 ITEM_IDS = {name: BASE_ID + 1 + i for i, (name, _) in enumerate(GEAR + FILLER)}
@@ -83,6 +91,11 @@ def chapter(chest: str) -> int:
 
 #: skrzynki dostępne od początku gry (dom gracza i najbliższa okolica)
 EARLY = [name for chest, name, _ in LOCATIONS if any(chest.startswith(f"chest_t3_{level}_") for level in (10201, 10203, 10204))]
+#: wygrane walki: k-ta wygrana to k-ta lokacja (tylko drobiazgi i pułapki)
+FIGHTS = [f"Walka: wygrana {i}" for i in range(1, 61)]
+LOCATION_IDS.update({name: BASE_ID + 2900 + i for i, name in enumerate(FIGHTS)})
+CHECK_IDS.update({f"fight_{i}": LOCATION_IDS[name] for i, name in enumerate(FIGHTS, 1)})
+
 #: id lokacji -> (nazwa, czy można ją przegapić)
 PLACES = {LOCATION_IDS[name]: (name, missable) for _, name, missable in LOCATIONS}
 #: id lokacji -> rejon, do trackera
@@ -91,3 +104,4 @@ REGIONS.update({LOCATION_IDS[name]: "Znajomi" for _, name in FRIENDS})
 REGIONS.update({LOCATION_IDS[name]: "Questy" for _, name in QUESTS})
 REGIONS.update({LOCATION_IDS[name]: "Chinpokomony" for _, name, _ in CHINPOKOMON})
 REGIONS.update({LOCATION_IDS[name]: "Sklep" for name in SHOP})
+REGIONS.update({LOCATION_IDS[name]: "Walki" for name in FIGHTS})

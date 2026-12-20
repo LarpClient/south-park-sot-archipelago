@@ -1,28 +1,34 @@
 """Czyste funkcje budujące pliki dla DLL (bez zależności od Archipelago, więc łatwe do testowania)."""
 
+import re
 import random
 
 PANEL_KEYS = ("lang", "theme", "visible", "progress", "area", "abilities", "received", "sent", "toasts",
               "count", "corner", "size", "opacity")
 
 
-def item_lines(received: list, forced: list, grants: dict, pick=None) -> list:
+def item_lines(received: list, forced: list, grants: dict, pick=None, keys: list = None,
+               inchest: set = frozenset()) -> list:
     """Kolejka przedmiotów dla gry. DLL pamięta tylko, ile linii już rozdała, więc lista może wyłącznie
     rosnąć na końcu: rzeczy z /unlock wstawiamy tam, gdzie były w chwili wpisania komendy."""
     names = list(received)
+    spots = list(keys) if keys else [None] * len(names)
     for offset, (position, name) in enumerate(sorted(forced, key=lambda pair: pair[0])):
         names.insert(min(position, len(received)) + offset, name)
+        spots.insert(min(position, len(received)) + offset, f"f{position}:{name}" if keys else None)
     lines = []
-    for name in names:
+    for name, spot in zip(names, spots):
         if name not in grants or grants[name][0] == "key":
             continue
         kind, what, count = grants[name]
         if kind == "random":
-            picked = pick(len(lines), what)
+            picked = pick(len(lines) if spot is None else spot, what)
             kind, what, count = ("give", picked, count) if picked else ("money", "cash", 10)
         if kind == "set":  # zestaw: kilka rzeczy naraz, każda jako osobna linia
-            lines += [f"give {one} {count}" for one in what]
+            lines += [f"{'chest' if spot in inchest else 'give'} {one} {count}" for one in what]
             continue
+        if spot in inchest:
+            kind = "chest"  # leżało w skrzynce - gracz już to ma, drugi raz nie dajemy
         lines.append(f"{kind} {what} {count}")
     return lines
 
@@ -32,7 +38,7 @@ def latest_per_slot(lines: list, slots: dict) -> list:
     latest = {}
     for line in lines:
         kind, name = line.split(" ")[:2]
-        if kind == "give" and name in slots:
+        if kind in ("give", "chest") and name in slots:
             latest[slots[name]] = name
     return [latest[slot] for slot in sorted(latest)]
 
@@ -105,7 +111,7 @@ def fill_shops(rng, pool: list, wanted: list, limit: int) -> list:
     return chosen
 
 
-PRETTY = {"Stroj Gota": "Strój gota", "Pek Kluczy": "Pęk kluczy", "Losowa Bron": "Losowa broń", "Losowy Luk": "Losowy łuk", "Losowy Pancerz": "Losowy pancerz"}
+PRETTY = {"Kostium Serowy": "Kostium serowy", "Stroj Gota": "Strój gota", "Pek Kluczy": "Pęk kluczy", "Losowa Bron": "Losowa broń", "Losowy Luk": "Losowy łuk", "Losowy Pancerz": "Losowy pancerz"}
 
 
 def _key_names() -> dict:
@@ -157,6 +163,37 @@ def cleared_regions(regions: dict, seen: set) -> list:
 def safe_gear(gear: list, protected: set, offers: list) -> list:
     """Z listy od serwera (także starszej) wyrzuca miejsca, których nie wolno ruszać, i te zajęte przez oferty."""
     return [row for row in gear if (row[0], row[1]) not in protected and (row[0], row[1]) not in offers]
+
+
+def chest_label(item: str, owner: str, mine: bool, english: bool = False) -> str:
+    """Napis na rzeczy w skrzynce: dokładnie to, co dostaniesz Ty albo kumpel."""
+    text = item if mine else (f"For {owner}: {item}" if english else f"Dla {owner}: {item}")
+    return text[:60]
+
+
+def chest_order(chest: str) -> tuple:
+    """Kolejność mniej więcej jak w grze: dom i osiedle (poziomy 102xx) na początku, reszta według numeru."""
+    level = re.search(r"\d{3,5}", chest)
+    number = int(level.group()) if level else 99999
+    return (not 10200 <= number < 10300, number, chest)
+
+
+def assign_labels(wanted: list, tokens: int) -> dict:
+    """`wanted`: (skrzynka, napis, właściciel). Zwraca skrzynka -> (numer etykiety, napis). Ten sam napis
+    to ta sama etykieta. Gdy różnych napisów jest więcej niż etykiet, nadmiar dostaje napis ogólny."""
+    general = {}
+    for _, _, owner in wanted:
+        general.setdefault(owner, f"Archipelago: {owner}")
+    used, out = {}, {}
+    for text in general.values():
+        used[text] = len(used)
+    for chest, text, owner in wanted:
+        if text not in used and len(used) < tokens:
+            used[text] = len(used)
+        if text not in used:
+            text = general[owner]
+        out[chest] = (used[text], text)
+    return out
 
 
 def backups_to_remove(names: list, keep: int = 10) -> list:

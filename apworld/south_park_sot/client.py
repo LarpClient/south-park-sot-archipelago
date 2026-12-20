@@ -17,6 +17,7 @@ from . import feed, loot, texts
 from .data import GEAR
 from .extra import CHINPOKOMON
 from .quest import QUEST_SHOP, SPOTS
+from .labels import LABELS
 from .shop import TOKENS
 from .full import FULL
 from .keys import DOORS, KEY_ITEMS, KEY_WORDS, KEYS, OUTFITS
@@ -64,6 +65,7 @@ class Commands(ClientCommandProcessor):
         if not self.ctx.game_dir:
             logger.info("Najpierw ustaw folder gry: /gamedir")
             return False
+        self.ctx.resent = True  # po /resend dajemy też to, co leżało w skrzynkach
         self.ctx.write("sp_ap_resend", "1\n")
         logger.info("Przedmioty zostaną rozdane od nowa.")
         return True
@@ -146,6 +148,7 @@ class Commands(ClientCommandProcessor):
             logger.info("Najpierw ustaw folder gry: /gamedir")
             return False
         self.ctx.remove("sp_ap_shop.txt")
+        self.ctx.remove("sp_ap_labels.txt")
         logger.info(loot.apply(self.ctx.game_dir, False, set()) or "Nie było czego przywracać.")
         return True
 
@@ -180,6 +183,12 @@ class SouthParkContext(CommonContext):
         self.version_warned = False
         self.cleared = None
         self.game_texts = None
+        self.titles = None
+        self.real_chests = {}
+        self.inchest = set()
+        self.resent = False
+        self.lost = False
+        self.milestone = None
         self.save_dir = save_folder()
         self.backed_up = 0.0
         self.started = time.time()
@@ -198,7 +207,33 @@ class SouthParkContext(CommonContext):
 
     def pretty(self, name) -> str:
         settings = feed.ini_values(self.read("sp_ap_overlay.ini")) if self.game_dir else {}
-        return feed.pretty(name, settings.get("lang") == "1")
+        english = settings.get("lang") == "1"
+        grant = GRANTS.get(str(name))
+        if grant and grant[0] == "money" and not str(name).startswith("Kasa"):
+            return f"Kasa: {grant[2]}$"
+        if grant and grant[0] == "give" and not english:
+            # nazwa dokładnie taka jak w ekwipunku
+            found = self.item_titles().get(texts.lookup3(grant[1]))
+            if found:
+                return found
+        return feed.pretty(name, english)
+
+    def item_titles(self) -> dict:
+        """skrót przedmiotu -> jego polska nazwa z gry"""
+        if self.titles is None:
+            self.titles = {}
+            try:
+                code = (loot.languages(self.game_dir) or ["pl"])[0]
+                table = loot.read_entry(os.path.join(self.game_dir, f"data_localized_{code}.oaf"), loot.STRINGS)
+                names = dict(texts.strings(table))
+                blueprints = loot.read_entry(os.path.join(self.game_dir, "data_archive.oaf"), loot.BLUEPRINTS)
+                for i in range(struct.unpack_from("<I", blueprints, 44)[0]):
+                    record = struct.unpack_from("<22I", blueprints, 22376 + 88 * i)
+                    if record[5] in names:
+                        self.titles[record[0]] = names[record[5]]
+            except (OSError, ValueError, KeyError, struct.error) as e:
+                logger.info(f"Nie odczytałem nazw przedmiotów: {e}")
+        return self.titles
 
     def game_running(self) -> bool:
         """DLL co kilka sekund zapisuje czas gry - świeży plik znaczy, że gra chodzi."""
@@ -226,6 +261,8 @@ class SouthParkContext(CommonContext):
                 key = ID_TO_KEY.get(item.location, "")
                 source = (self.t("W skrzynce", "Chest had") if key.startswith("chest_")
                           else self.t("Za znajomego", "Friend gave") if key.startswith("friend_")
+                          else self.t("Za walkę", "Fight gave") if key.startswith("fight_")
+                          else self.t("W sklepie", "Shop gave") if key.startswith("shop_")
                           else self.t("Za questa", "Quest gave"))
                 if to == self.slot:
                     self.say(f"{source}: {name}")
@@ -298,6 +335,10 @@ class SouthParkContext(CommonContext):
             self.sent.clear()
             self.ready = True
             self.cleared = None
+            self.milestone = None
+            if self.lost:
+                self.lost = False
+                self.say(self.t("Znowu połączono z serwerem.", "Connected to the server again."))
             logger.info("Komendy: /status /klucze /sklep /skrzynki /gdzie /unlock")
         elif cmd == "ReceivedItems" and self.ready:
             # index 0 zaraz po połączeniu to zaległości - nie zasypujemy nimi ekranu
@@ -307,6 +348,15 @@ class SouthParkContext(CommonContext):
                     who = self.t("od", "from")
                     self.say(f"{self.t('Dostałeś', 'Received')}: {self.pretty(ID_TO_ITEM.get(item.item, item.item))} "
                              f"({who} {self.player_names[item.player]})")
+
+    async def connection_closed(self):
+        if self.ready:
+            self.lost = True
+            self.ready = False
+            self.say(self.t("Zerwało połączenie z serwerem. Graj dalej - skrzynki dojdą po połączeniu.",
+                            "Lost the server connection. Keep playing - checks are sent once it is back."), True)
+            await self.disconnect_hud()
+        await super().connection_closed()
 
     async def disconnect(self, allow_autoreconnect: bool = False):
         self.ready = False
@@ -321,7 +371,7 @@ class SouthParkContext(CommonContext):
                          "sp_ap_forced.txt", "sp_ap_block.txt",
                          "sp_ap_cmd.txt", "sp_ap_resend",
                          "sp_ap_picks.txt", "sp_ap_equip.txt", "sp_ap_effects.txt",
-                         "sp_ap_kill.txt", "sp_ap_died.txt", "sp_ap_shop.txt", "sp_ap_bonus.txt", "sp_ap_stats.txt", "sp_ap_tasks.txt"):
+                         "sp_ap_kill.txt", "sp_ap_died.txt", "sp_ap_shop.txt", "sp_ap_bonus.txt", "sp_ap_stats.txt", "sp_ap_tasks.txt", "sp_ap_fights.txt", "sp_ap_labels.txt"):
                 self.remove(name)
             # Panel ustawiamy z YAML-a raz na rozgrywkę; potem rządzą zmiany z gry.
             if self.slot_data.get("panel"):
@@ -330,7 +380,7 @@ class SouthParkContext(CommonContext):
 
         if not self.prepared:
             self.prepared = True
-            self.shop_ready = not self.slot_data.get("shop_slots")
+            self.shop_ready = not self.scout_needed()
             self.restart_notice = True
             self.prepare()
             await self.update_death_link(bool(self.slot_data.get("death_link")))
@@ -340,6 +390,7 @@ class SouthParkContext(CommonContext):
                 self.remove("sp_ap_deathlink")
             spots = [LOCATION_IDS[n] for n in SHOP[:self.slot_data.get("shop_slots", 0)]]
             spots += [location for location, _, _ in CPM.values()]
+            spots += self.chest_locations()
             here = self.missing_locations | self.checked_locations
             spots = [i for i in spots if i in here]
             if spots:  # żeby sklep i ostrzeżenia mogły powiedzieć, co tam leży
@@ -348,7 +399,7 @@ class SouthParkContext(CommonContext):
                 spots = [LOCATION_IDS[n] for n in EARLY]
                 await self.send_msgs([{"cmd": "LocationScouts", "locations": spots, "create_as_hint": 0}])
 
-        if not self.shop_ready and all(location in self.locations_info for location in self.shop_locations()):
+        if not self.shop_ready and all(location in self.locations_info for location in self.scout_needed()):
             self.shop_ready = True
             self.prepare()
 
@@ -368,7 +419,11 @@ class SouthParkContext(CommonContext):
             return
         received = [ID_TO_ITEM.get(item.item, "") for item in self.items_received]
         forced = feed.parse_forced(self.read("sp_ap_forced.txt"))
-        queue = feed.item_lines(received, forced, GRANTS, self.picker(key))
+        places = [f"{item.player}:{item.location}" if item.location >= 0 else f"n{number}"
+                  for number, item in enumerate(self.items_received)]
+        if not self.shop_ready:
+            return  # najpierw musimy wiedzieć, co leży w skrzynkach
+        queue = feed.item_lines(received, forced, GRANTS, self.picker(key), places, set() if self.resent else self.inchest)
         self.write("sp_ap_items.txt", "\n".join([key, *queue]) + "\n")
         worn = feed.latest_per_slot(queue, SLOTS) if self.slot_data.get("auto_equip") else []
         self.write("sp_ap_equip.txt", "".join(f"{name}\n" for name in worn))
@@ -415,7 +470,7 @@ class SouthParkContext(CommonContext):
                      if (normal or not only) and name not in taken}.values())
         titles = {name: title for name, _, title, _, _ in FULL}
 
-        def pick(position: int, kind: str) -> str:
+        def pick(position, kind: str) -> str:
             slot = f"{position}:{kind}"
             if slot not in picks:
                 chosen = feed.choose(key, position, kind, pool, set(picks.values()))
@@ -603,6 +658,14 @@ class SouthParkContext(CommonContext):
         if shop:
             rows.append((self.t("Kupione w sklepach", "Bought in shops"), f"{sum(i in done for i in shop)}/{len(shop)}"))
         rows.append((self.t("Otrzymane rzeczy", "Items received"), str(len(self.items_received))))
+        theirs = {}
+        for location, info in self.locations_info.items():
+            here = location in self.missing_locations or location in done
+            if info.player != self.slot and here:
+                sent, total = theirs.get(info.player, (0, 0))
+                theirs[info.player] = (sent + (location in done), total + 1)
+        for player, (sent, total) in sorted(theirs.items(), key=lambda row: self.player_names[row[0]]):
+            rows.append((self.t(f"Dla {self.player_names[player]}", f"For {self.player_names[player]}"), f"{sent}/{total}"))
         fights = self.read("sp_ap_stats.txt").split()
         if len(fights) == 2:
             rows.append((self.t("Stoczone walki", "Fights"), fights[0]))
@@ -642,7 +705,14 @@ class SouthParkContext(CommonContext):
         return lines
 
     def celebrate(self):
-        """Pochwała za wyczyszczony rejon."""
+        """Pochwała za wyczyszczony rejon i za kolejne ćwiartki skrzynek."""
+        chests = set(CHEST_IDS.values()) & (self.missing_locations | self.checked_locations)
+        done = len(chests & (self.checked_locations | self.locations_checked))
+        quarter = done * 4 // len(chests) if chests else 0
+        if self.milestone is not None and quarter > self.milestone:
+            self.say(self.t(f"Skrzynki: {done}/{len(chests)} - to już {quarter * 25}%!",
+                            f"Chests: {done}/{len(chests)} - that's {quarter * 25}%!"))
+        self.milestone = quarter
         regions = self.regions()
         if self.cleared is None:  # to, co było zebrane przed połączeniem, nie jest nowiną
             self.cleared = set()
@@ -666,10 +736,75 @@ class SouthParkContext(CommonContext):
     def warn_version(self):
         """Gra działa na starszym modzie niż klient: część rzeczy może nie działać."""
         running, mine = feed.dll_version(self.read("sp_ap.log")), world_version()
+        try:  # log sprzed aktualizacji mówi o starym modzie - gra jeszcze nie była włączona
+            old = os.path.getmtime(os.path.join(self.game_dir, "sp_ap.log")) < os.path.getmtime(
+                os.path.join(self.game_dir, "dinput8.dll"))
+        except (OSError, TypeError):
+            old = False
+        if old:
+            return
         if running and mine and running != mine and not self.version_warned:
             self.version_warned = True
             self.say(self.t(f"Mod w grze ma wersję {running}, a klient {mine}. Uruchom instalator i włącz grę od nowa.",
                             f"Game mod is {running}, client is {mine}. Run the installer and restart the game."), True)
+
+    def chest_locations(self) -> list:
+        """Skrzynki, które mają dostać podpisaną rzecz (poza trybem zwykłego łupu)."""
+        if not (self.slot_data.get("remove_vanilla_loot") or self.slot_data.get("random_chests")):
+            return []
+        here = self.missing_locations | self.checked_locations
+        return sorted(location for location in CHEST_IDS.values() if location in here)
+
+    def scout_needed(self) -> list:
+        return self.chest_locations() + (self.shop_locations() if self.slot_data.get("shop_slots") else [])
+
+    def chest_labels(self) -> list:
+        """(skrzynka, skrót etykiety, id nazwy, id opisu, napis, opis) - dokładnie to, co w skrzynce dostaniesz."""
+        english = feed.ini_values(self.read("sp_ap_overlay.ini")).get("lang") == "1"
+        pick = self.picker(f"{self.seed}-{self.slot}")
+        by_location = {location: chest for chest, location in CHEST_IDS.items()}
+        wanted, real = [], {}
+        for location in self.chest_locations():
+            info = self.locations_info.get(location)
+            if info is None:
+                return []
+            name = self.item_names.lookup_in_slot(info.item, info.player)
+            mine = info.player == self.slot
+            shown = self.pretty(name)
+            if mine and name in GRANTS and GRANTS[name][0] == "random":
+                # losujemy już teraz, żeby w skrzynce stała prawdziwa nazwa broni
+                picked = pick(f"{self.slot}:{location}", GRANTS[name][1])
+                shown = next((title for game_id, _, title, _, _ in FULL if game_id == picked), shown)
+            if mine and name in GRANTS:
+                # Swoje rzeczy, które da się włożyć do skrzynki, leżą tam naprawdę.
+                kind, what, count = GRANTS[name]
+                if kind == "random":
+                    kind, what = "give", pick(f"{self.slot}:{location}", what)
+                if kind == "give" and what:
+                    real[by_location[location]] = (texts.lookup3(what), location)
+                    continue
+                if kind == "money":
+                    real[by_location[location]] = (("cash", count), location)
+                    continue
+                if kind == "set" and len(what) == 1:  # pojedynczy klucz to też zwykły przedmiot
+                    real[by_location[location]] = (texts.lookup3(what[0]), location)
+                    continue
+            owner = self.t("Twoje", "Yours") if mine else self.player_names[info.player]
+            wanted.append((by_location[location], feed.chest_label(shown, owner, mine, english), owner))
+        out = []
+        # Imiennych etykiet jest mniej niż skrzynek: najpierw dostają je nieotwarte z początku gry.
+        done = {chest for location, chest in by_location.items() if location in self.checked_locations}
+        wanted.sort(key=lambda row: (row[0] in done, feed.chest_order(row[0])))
+        for chest, (number, text) in feed.assign_labels(wanted, len(LABELS)).items():
+            token, token_hash, name_id, text_id = LABELS[number]
+            out.append((chest, token_hash, name_id, text_id, text,
+                        self.t("Rzecz z Archipelago. Po wzięciu trafia tam, gdzie mówi nazwa.",
+                               "Archipelago item. Taking it sends it where the name says.")))
+        # pilnujemy wszystkich: gra mogła wczytać etykiety z poprzedniego układania
+        self.write("sp_ap_labels.txt", "".join(f"{row[0]}\n" for row in LABELS))
+        self.real_chests = {chest: f"{self.slot}:{location}" for chest, (_, location) in real.items()}
+        out += [(chest, item, None, None, "", "") for chest, (item, _) in real.items()]
+        return out
 
     def shop_locations(self) -> list:
         here = self.missing_locations | self.checked_locations
@@ -712,6 +847,10 @@ class SouthParkContext(CommonContext):
 
     def prepare(self):
         """Ustawienia tego seeda, które DLL i gra czytają z plików."""
+        if self.slot_data.get("fight_checks"):
+            self.write("sp_ap_fights.txt", f"{self.slot_data['fight_checks']}\n")
+        else:
+            self.remove("sp_ap_fights.txt")
         if self.slot_data.get("chest_bonus"):
             self.write("sp_ap_bonus.txt", "1\n")
         else:
@@ -722,8 +861,15 @@ class SouthParkContext(CommonContext):
             return  # najpierw serwer musi powiedzieć, co leży w sklepach
         try:
             offers = self.offers() if self.slot_data.get("shop_slots") else []
+            self.real_chests, placed = {}, set()
+            rows = self.chest_labels()
             message = loot.apply(self.game_dir, bool(self.slot_data.get("remove_vanilla_loot")), chests, offers,
-                                 self.store_gear(offers))
+                                 self.store_gear(offers), bool(self.slot_data.get("replace_enemy_loot")),
+                                 rows, placed, str(self.seed), self.slot_data.get("chest_extra", 2))
+            if rows:  # DLL przy starcie gry sprawdza, czy skrzynki są z tej rozgrywki
+                self.write("sp_ap_lootseed.txt", f"{self.seed}-{self.slot}\n")
+            # tylko to, co naprawdę trafiło do skrzynki, pomijamy przy rozdawaniu
+            self.inchest = {self.real_chests[chest] for chest in placed or () if chest in self.real_chests}
         except (OSError, ValueError, KeyError) as e:
             message = f"Nie udało się zmienić plików gry: {e}"
         if message:

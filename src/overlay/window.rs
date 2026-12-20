@@ -30,6 +30,11 @@ struct Msg { hwnd: isize, message: u32, wparam: usize, lparam: isize, time: u32,
 
 #[link(name = "user32")]
 extern "system" {
+    pub(super) fn GetAsyncKeyState(key: i32) -> i16;
+}
+
+#[link(name = "user32")]
+extern "system" {
     fn RegisterClassW(c: *const WndClass) -> u16;
     fn CreateWindowExW(ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32,
                        parent: isize, menu: isize, instance: isize, param: *const c_void) -> isize;
@@ -44,11 +49,13 @@ extern "system" {
     fn GetWindowThreadProcessId(h: isize, pid: *mut u32) -> u32;
     fn ClientToScreen(h: isize, point: *mut [i32; 2]) -> i32;
     fn GetClientRect(h: isize, r: *mut Rect) -> i32;
-    fn GetAsyncKeyState(key: i32) -> i16;
     fn SetWindowLongW(h: isize, index: i32, value: i32) -> i32;
     fn SetCursor(cursor: isize) -> isize;
     fn LoadCursorW(instance: isize, name: usize) -> isize;
     fn MessageBeep(kind: u32) -> i32;
+    fn GetWindowLongW(h: isize, index: i32) -> i32;
+    fn MonitorFromWindow(h: isize, flags: u32) -> isize;
+    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
     fn SetWindowsHookExW(id: i32, proc: unsafe extern "system" fn(i32, usize, isize) -> isize, module: isize, thread: u32) -> isize;
     fn UnhookWindowsHookEx(hook: isize) -> i32;
     fn CallNextHookEx(hook: isize, code: i32, w: usize, l: isize) -> isize;
@@ -210,7 +217,12 @@ fn with_view<R>(f: impl FnOnce(&View) -> R) -> Option<R> {
     let secs = s.played as u64;
     let time = format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
     let timer = s.config.on("timer").then_some(time.as_str());
-    Some(f(&View { hud: &s.hud, config: &s.config, toasts: &toasts, menu: open.as_ref(), timer }))
+    // w walce panel może się sam zwinąć, żeby nie zasłaniał
+    let mut config = s.config.clone();
+    if config.on("hide_in_fight") && s.menu.is_none() && crate::deliver::fighting() {
+        config.visible = false;
+    }
+    Some(f(&View { hud: &s.hud, config: &config, toasts: &toasts, menu: open.as_ref(), timer }))
 }
 
 unsafe extern "system" fn proc(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize {
@@ -333,6 +345,25 @@ fn key(state: &mut State, code: i32) -> bool {
     true
 }
 
+#[repr(C)]
+struct MonitorInfo { size: u32, monitor: Rect, work: Rect, flags: u32 }
+
+/// Gra w trybie okienkowym ma pasek tytułu - zdejmujemy go i rozciągamy okno na cały monitor.
+unsafe fn remove_frame(game: isize) {
+    let style = GetWindowLongW(game, -16);
+    if style & 0x00C0_0000 != 0x00C0_0000 {
+        return; // już bez ramki albo pełny ekran
+    }
+    let mut info: MonitorInfo = std::mem::zeroed();
+    info.size = std::mem::size_of::<MonitorInfo>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(game, 2), &mut info) != 0 {
+        let m = &info.monitor;
+        SetWindowLongW(game, -16, style & !0x00CF_0000);
+        SetWindowPos(game, 0, m.left, m.top, m.right - m.left, m.bottom - m.top, 0x0024);
+        crate::log("ekran: ramka zdjeta");
+    }
+}
+
 fn run() {
     let file = crate::deliver::file;
     let (Some(msg_path), Some(hud_path), Some(cfg_path)) = (file("sp_ap_msg.txt"), file("sp_ap_hud.txt"), file("sp_ap_overlay.ini")) else {
@@ -366,10 +397,12 @@ fn run() {
         // rozmiar i wygląd z ostatniego liczenia oraz chwila otwarcia menu (do płynnego pojawiania)
         let (mut shape, mut opened): ((i32, i32, u32, u32), Option<Instant>) = ((0, 0, 0, 0), None);
         let mut was_open = false;
+        let mut was_fighting = false;
         let mut clickable = false;
         let mut hook = 0isize;
         let (mut tick, mut saved_time) = (Instant::now(), Instant::now());
         let mut window_tools = super::qol::Window::default();
+        let mut skipper = super::skip::Skipper::default();
         let time_path = file("sp_ap_time.txt");
         let seed = file("sp_ap_seed.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         let mut seed = seed.trim().to_string();
@@ -414,6 +447,10 @@ fn run() {
                     }
                 }
                 window_tools.update(ours, state.config.on("mute_background"));
+                skipper.update(active && state.menu.is_none() && state.config.on("tap_skip") && !crate::deliver::fighting());
+                if active && state.config.on("borderless") {
+                    remove_frame(front);
+                }
                 for (i, code) in keys.iter().enumerate() {
                     let now = active && GetAsyncKeyState(*code) < 0;
                     if now && !down[i] && key(state, *code) {
@@ -506,6 +543,10 @@ fn run() {
                 continue;
             }
             dirty |= REDRAW.swap(false, SeqCst);
+            if was_fighting != crate::deliver::fighting() {
+                was_fighting = !was_fighting;
+                dirty = true;
+            }
             let menu_now = STATE.lock().ok().and_then(|g| g.as_ref().map(|s| s.menu.is_some())).unwrap_or(false);
             if menu_now != was_open {
                 was_open = menu_now;

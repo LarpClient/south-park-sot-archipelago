@@ -194,11 +194,11 @@ pub fn page(cursor: Cursor, config: &Config, hud: &Hud) -> Menu {
     let sections = match page {
         0 => settings(config),
         1 => vec![
-            Section { title: "GRA", column: 0, wide: false, items: vec![qol(config, 1), qol(config, 2), qol(config, 5), qol(config, 10)] },
+            Section { title: "GRA", column: 0, wide: false, items: vec![qol(config, 1), qol(config, 2), qol(config, 5), qol(config, 10), qol(config, 13), qol(config, 14)] },
             Section { title: "WALKA", column: 1, wide: false, items: vec![
                 qol(config, 12),
                 item(Id::Speed, "Tempo walki", Control::Slider(config.speed % 4, 3, ["1x", "1.25x", "1.5x", "2x"][config.speed as usize % 4])),
-                qol(config, 7), qol(config, 8), qol(config, 9)] },
+                qol(config, 7), qol(config, 8), qol(config, 9), qol(config, 15)] },
         ],
         2 => list("REJONY", cursor.offset, hud.regions.iter().map(|(name, done, total)| item(Id::Nothing, name.clone(), Control::Bar(*done, *total))).collect()),
         3 => list("CO DOSTAŁEŚ", cursor.offset, hud.history.iter().map(|name| item(Id::Nothing, name.clone(), Control::Text)).collect()),
@@ -260,6 +260,9 @@ pub fn help(id: Id) -> (&'static str, &'static str) {
         Id::Qol(10) => ("Wczytuje pliki gry w tle, żeby lokacje ładowały się szybciej. Działa od następnego uruchomienia.", "Reads game files in the background for faster loading. Applies on next start."),
         Id::Qol(11) => ("Pokazuje aktualny cel zadania na panelu w rogu.", "Shows the current quest objective on the corner panel."),
         Id::Qol(12) => ("W walce pokazuje, ile naprawdę zabrał cios i ile życia mają wrogowie.", "Shows real damage and enemy health during fights."),
+        Id::Qol(13) => ("Szybki alt-tab bez czarnego ekranu. Zmiana działa od następnego uruchomienia gry.", "Instant alt-tab. Applies on next start."),
+        Id::Qol(14) => ("Krótkie kliknięcie spacji działa jak przytrzymanie, więc scenka od razu znika. Poza walką.", "A tap on space counts as holding it, so cutscenes skip at once. Not in fights."),
+        Id::Qol(15) => ("W walce panel w rogu się zwija, żeby nie zasłaniał. Po walce wraca.", "The corner panel folds away during fights and comes back after."),
         Id::Speed => ("Przyspiesza grę tylko w czasie walki. Refleks i QTE też robią się szybsze.", "Speeds the game up in combat only. Quick-time events get faster too."),
         Id::KeyHint(_) | Id::Hint(_) => ("Dwa kliknięcia proszą serwer o podpowiedź, gdzie to leży.", "Two clicks ask the server where it is."),
         Id::Status => ("Pobiera od serwera postęp całej drużyny.", "Fetches the whole team's progress."),

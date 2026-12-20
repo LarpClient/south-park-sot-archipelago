@@ -13,7 +13,7 @@ from .extra import CHINPOKOMON, FRIENDS, QUESTS
 from .quest import QUEST_SHOP, SPOTS, UNPLACED_GEAR
 from .keys import HOUSE_LEVELS, KEY_ITEMS, KEY_SOURCES, KEYS, LOCKS, OUTFIT_ITEMS, TOWN_LEVELS
 from .names import (ABILITIES, BONUSES, DYES, EARLY, FARTS, GADGETS, GAME, ITEM_IDS, LOCATION_IDS, MONEY,
-                    PATCH_ITEMS, RANDOM_GEAR, SHOP, SWORD_TRAP,
+                    PATCH_ITEMS, RANDOM_GEAR, SHOP, SWORD_TRAP, FIGHTS,
                     TRAPS, chapter)
 from .options import GROUPS, AbilityPlacement, Goal, SouthParkOptions
 
@@ -107,6 +107,8 @@ class SouthParkWorld(World):
         if self.options.shop:
             for name in SHOP[:self.options.shop_slots.value]:
                 add(name, False)
+        for name in FIGHTS[:self.options.fight_checks.value]:
+            add(name, True)  # walkę da się ominąć albo jej zabraknąć: tylko drobiazgi i pułapki
 
         victory = SPLocation(self.player, "Koniec fabuly", None, town)
         victory.place_locked_item(SPItem("Victory", ItemClassification.progression, None, self.player))
@@ -277,7 +279,8 @@ class SouthParkWorld(World):
 
     def fill_slot_data(self) -> dict:
         o = self.options
-        return {"goal": o.goal.value, "goal_amount": self.goal_amount(), "remove_vanilla_loot": o.chest_loot.value != 2, "chest_bonus": o.chest_loot.value == 1, "abilities": self.shuffled(), "key_items": self.key_items(), "gadget_safety": bool(o.gadget_safety),
+        return {"goal": o.goal.value, "goal_amount": self.goal_amount(), "chest_extra": o.chest_extra_items.value,
+            "remove_vanilla_loot": o.chest_loot.value != 2, "chest_bonus": o.chest_loot.value == 1, "abilities": self.shuffled(), "fight_checks": o.fight_checks.value, "replace_enemy_loot": bool(o.fight_checks and o.replace_enemy_loot), "key_items": self.key_items(), "gadget_safety": bool(o.gadget_safety),
                 "gear": self.gear_in_pool, "store_gear": self.store_gear, "gear_taken": sorted(self.gear_taken), "auto_equip": bool(o.auto_equip), "death_link": bool(o.death_link),
                 "shop_slots": o.shop_slots.value if o.shop else 0, "shop_max_price": o.shop_max_price.value, "obtainable_only": bool(o.obtainable_gear_only), "missable_warnings": bool(o.missable_warnings),
                 "panel": {"theme": o.panel_style.value, "lang": o.language.value}}
