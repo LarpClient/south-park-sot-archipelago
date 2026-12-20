@@ -1,0 +1,9 @@
+[package]
+name = "SouthPark-Archipelago"
+version = "1.19.0"
+edition = "2021"
+
+[workspace]
+
+[profile.release]
+panic = "abort"

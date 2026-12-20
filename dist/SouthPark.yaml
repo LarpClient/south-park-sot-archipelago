@@ -1,0 +1,42 @@
+name: Mordo
+game: South Park The Stick of Truth
+South Park The Stick of Truth:
+  # --- cel gry ---
+  goal: story                   # story (przejście gry) / chests / friends / chinpokomon
+  goal_amount: 20               # ile trzeba, gdy cel to nie story (przy story bez znaczenia)
+  # --- lokacje ---
+  friend_checks: false          # dodanie znajomego to lokacja
+  quest_checks: false           # skończenie questa to lokacja
+  chinpokomon_checks: false     # 30 Chinpokomonów jako lokacje (ostrzega o tych do przegapienia)
+  shop: false                   # rzeczy z Archipelago (Twoje i kumpli) w zwykłych sklepach w grze
+  shop_slots: 15                # ile takich rzeczy (3-40)
+  shop_progression: false       # czy w sklepach mogą leżeć kluczowe rzeczy kumpli
+  shop_max_price: 20            # każda kosztuje losowo od 1 do tylu dolarów (1-100)
+  death_link: false             # ktoś ginie - giniecie wszyscy
+  missable_chests: true         # skrzynki z miejsc "tylko raz" (nic ważnego w nich nie ma)
+  progression_depth: no_finale  # anywhere / no_finale / town_only - jak głęboko leżą ważne rzeczy
+  reroll_stores: true           # losowa broń i zbroje w sklepach, bez powtórek
+  randomize_key_items: off      # off / in_your_house / anywhere (po mieście albo u kumpli): strój gota, serowy, klucze
+  chest_loot: small_extra       # only_archipelago / small_extra (drobiazg też dla Ciebie) / vanilla (cały zwykły łup)
+  # --- przedmioty ---
+  auto_equip: false             # najnowsza broń, łuk i część zbroi zakładają się same i nie da się ich zdjąć
+  obtainable_gear_only: false   # losuj tylko sprzęt, który da się zdobyć w zwykłej grze (bez DLC i testowych)
+  gear_items: 0                 # konkretne (nielosowane) stroje i bronie (0-100)
+  random_weapons: 77            # losowa broń ze wszystkich 77 w grze (0-77)
+  random_bows: 28               # losowy łuk/broń dystansowa ze wszystkich 28 (0-28)
+  random_armor: 168              # losowa część zbroi ze wszystkich 168 (0-168)
+  dyes: true                    # 9 dodatkowych barwników
+  weapon_patches: true          # słabsze naszywki
+  money_percent: 15             # ile % mikstur zamienić w drobną kasę (0-40)
+  trap_percent: 0               # % mikstur jako pułapki: kradzież kasy, zabawkowy miecz (nie przy auto_equip), zły efekt w walce (0-30)
+  bonus_percent: 0              # % mikstur jako bonusy: dobry efekt na następną walkę (0-30)
+  # --- umiejętności ---
+  shuffle_farts: false          # Dragonshout i Cup-A-Spell
+  shuffle_probe_and_dust: false # sonda i pył gnomów jako przedmioty
+  gadget_safety: true           # fabuła i tak je da, gdy są potrzebne (false = można utknąć)
+  friend_items_at_start: []     # rzeczy kumpli w Twoich pierwszych skrzynkach, np. ["Mothwing_Cloak"]
+  ability_placement: early_chests   # early_chests / anywhere
+  # --- ekran ---
+  missable_warnings: true
+  panel_style: minimal            # minimal / paper / comic / retro
+  language: polish              # polish / english

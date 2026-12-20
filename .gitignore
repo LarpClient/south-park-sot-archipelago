@@ -1,0 +1,9 @@
+/target
+/installer/target
+/tools/kolizje/target
+/test/
+/dist/*
+!/dist/SouthPark.yaml
+__pycache__/
+*.pyc
+*.log
