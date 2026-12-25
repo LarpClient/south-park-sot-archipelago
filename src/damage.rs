@@ -20,6 +20,8 @@ struct Region {
 
 #[link(name = "kernel32")]
 extern "system" {
+    fn GetCurrentThread() -> isize;
+    fn SetThreadPriority(thread: isize, priority: i32) -> i32;
     fn VirtualQuery(address: usize, out: *mut Region, size: usize) -> usize;
     fn GetModuleHandleA(name: *const u8) -> *const u8;
 }
@@ -281,6 +283,28 @@ fn objects(table: u32) -> Vec<usize> {
     found
 }
 
+/// Adres funkcji skryptowej gry po nazwie: w obrazie leży para (wskaźnik na nazwę, adres funkcji).
+pub fn native(name: &str) -> Option<usize> {
+    let (bytes, base) = image()?;
+    find_native(bytes, base, name)
+}
+
+fn find_native(bytes: &[u8], base: u32, name: &str) -> Option<usize> {
+    let wanted = format!("\0{name}\0");
+    let at = bytes.windows(wanted.len()).position(|w| w == wanted.as_bytes())? + 1;
+    let pointer = (base + at as u32).to_le_bytes();
+    let pair = bytes.windows(4).position(|w| w == pointer)?;
+    let function = u32::from_le_bytes(bytes.get(pair + 4..pair + 8)?.try_into().ok()?);
+    // tylko adres w obrazie gry, który wygląda na początek funkcji
+    let inside = function.checked_sub(base)? as usize;
+    let code = bytes.get(inside..inside + 3)?;
+    // zwykły początek funkcji albo od razu wywołanie (funkcje bez parametrów)
+    if code != [0x55, 0x8B, 0xEC] && code[0] != 0xE8 {
+        return None;
+    }
+    Some(function as usize)
+}
+
 fn image() -> Option<(&'static [u8], u32)> {
     unsafe {
         let base = GetModuleHandleA(std::ptr::null()) as usize;
@@ -300,6 +324,8 @@ fn image() -> Option<(&'static [u8], u32)> {
 }
 
 fn worker() {
+    // skan pamięci nie może zabierać czasu grze
+    unsafe { SetThreadPriority(GetCurrentThread(), -1) };
     let file = crate::deliver::file("sp_ap_fight.txt");
     let table = image().and_then(|(bytes, base)| vtable(bytes, base, CLASS));
     crate::log(&format!("licznik obrazen: tablica klasy {table:x?}"));
@@ -325,7 +351,7 @@ fn worker() {
             }
             continue;
         }
-        if found.is_empty() || scanned.elapsed() > Duration::from_secs(4) {
+        if found.is_empty() || scanned.elapsed() > Duration::from_secs(12) {
             found = objects(table);
             scanned = Instant::now();
         }
@@ -382,6 +408,18 @@ mod tests {
         assert!(bytes.len() > 0x1000 && base != 0);
         assert_eq!(vtable(bytes, base, b".?AVNie_Ma_Takiej@@\0"), None);
         std::hint::black_box(ballast);
+    }
+
+    #[test]
+    fn finds_a_game_function_by_name() {
+        let base = 0x40_0000u32;
+        let mut image = vec![0u8; 128];
+        image[9..20].copy_from_slice(b"player_test");
+        image[40..44].copy_from_slice(&(base + 9).to_le_bytes());
+        image[44..48].copy_from_slice(&(base + 64).to_le_bytes());
+        image[64..67].copy_from_slice(&[0x55, 0x8B, 0xEC]);
+        assert_eq!(find_native(&image, base, "player_test"), Some(base as usize + 64));
+        assert_eq!(find_native(&image, base, "player_tes"), None);
     }
 
     #[test]

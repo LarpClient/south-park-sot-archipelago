@@ -1,5 +1,19 @@
 # Zmiany
 
+## 1.26.0
+- DeathLink działa też poza walką: cofa do punktu kontrolnego.
+- Maska przeciwgazowa to przedmiot fabularny: przy losowaniu przedmiotów fabularnych leży we wczesnej skrzynce i da się ją zhintować (nowa rozgrywka).
+- Testowy miecz i łuk "do sprawdzania straponów" wypadły z losowania; przycisk "Następne" nie chowa się w menu.
+
+## 1.25.1
+- Naprawiona blokada fabuły: losowanie sklepów usuwało maskę przeciwgazową od elfów. Awaryjnie: `/unlock maska`.
+- Auto-equip zakłada ostatnio zdobytą rzecz - także ze skrzynki i sklepu, nie tylko z serwera.
+- Sklepy: rzeczy z Archipelago nie były widoczne (atrapy były "śmieciami"); stoją teraz na półce z miksturami.
+- Auto-equip zakłada każdą nową rzecz raz i nie cofa już Twoich zmian (blokadę można włączyć w menu).
+- DeathLink: próbuje do skutku i sprawdza, czy padłeś; komunikat mówi, że dzieje się to w walce.
+- Auto-equip patrzy na wymagany poziom; w menu przełączniki: broń, pancerz, ponad poziom, najmocniejsze z posiadanych.
+- Przyspieszenie walki nie skacze już między tempem szybkim a normalnym; licznik obrażeń mniej obciąża grę.
+
 ## 1.25.0
 - Naprawione: Twoja rzecz ze skrzynki nie przepada, gdy gra ruszyła przed ułożeniem skrzynek albo po `/resend`.
 - Naprawione: mod pilnuje wszystkich etykiet, także po ponownym ułożeniu skrzynek.

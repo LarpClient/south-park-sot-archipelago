@@ -24,6 +24,8 @@ KEY_ITEMS = {
     "Kostium Serowy": ("costume_cheese_torso_t01", "costume_cheese_helmet_t01", "costume_cheese_gloves_t01"),
     "Pek Kluczy": ('item_qzzzzzjz3faybaa', 'item_qzzzzzcc35kxlaa', 'item_qzzzzzh2ychkxba', 'item_qzzzzzeh2zgaiba', 'item_qzzzzzcdjmaieca', 'item_qzzzzzigoumgraa', 'item_qzzzzzhhyqngcaa', 'item_qzzzzzf2tpe0xaa', 'item_qzzzzzixde0oqaa', 'item_qzzzzzg5h0m41aa', 'item_qzzzzzi2cdhjtaa', 'item_qzzzzzh2tshsvaa', 'item_qzzzzzdypo41faa', 'item_qzzzzzhpqcqteaa', 'item_qzzzzzjpcl4ziaa'),
     **{name: (grant,) for name, (_, _, grant) in KEYS.items()},
+    # na końcu, żeby nie przesunąć numerów starszych przedmiotów
+    "Maska Przeciwgazowa": ("costume_hazmat_helmet_t01",),
 }
 #: stroje z zadań: auto-equip ich nie zakłada, a gdy je nosisz, niczego nie przebiera
 OUTFITS = frozenset(KEY_ITEMS["Stroj Gota"] + KEY_ITEMS["Kostium Serowy"])
@@ -51,4 +53,4 @@ DOORS = {
 #: dom i ulice dostępne od pierwszego dnia, bez drzwi i misji po drodze
 TOWN_LEVELS = tuple(f"chest_t3_{level}_" for level in (10201, 10203, 10207, 10208, 10219, 10222, 10252, 10262, 10272, 10275))
 #: słowa do /unlock
-KEY_WORDS = {"got": "Stroj Gota", "serowy": "Kostium Serowy", "klucze": "Pek Kluczy"}
+KEY_WORDS = {"got": "Stroj Gota", "serowy": "Kostium Serowy", "klucze": "Pek Kluczy", "maska": "Maska Przeciwgazowa"}

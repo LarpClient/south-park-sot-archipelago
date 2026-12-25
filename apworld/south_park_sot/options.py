@@ -94,7 +94,7 @@ class ObtainableGearOnly(Toggle):
 
 
 class AutoEquip(Toggle):
-    """Najnowsza broń, łuk, hełm, tułów i rękawice zakładają się same i nie da się ich zdjąć.
+    """Najnowsza broń, łuk, hełm, tułów i rękawice zakładają się same i możesz je potem zmienić (blokadę włączysz w menu w grze).
     Wyłącza pułapkę z zabawkowym mieczem."""
     display_name = "Auto-equip"
 
@@ -205,7 +205,7 @@ class ShopProgression(Toggle):
 
 
 class DeathLink(Toggle):
-    """Gdy ktoś z ekipy (z włączonym DeathLink) zginie, giniesz w walce i Ty. Twoja śmierć zabija ich."""
+    """Gdy ktoś z ekipy (z włączonym DeathLink) zginie, giniesz i Ty (w walce padasz, na mapie cofa Cię do punktu kontrolnego). Twoja śmierć zabija ich."""
     display_name = "DeathLink"
 
 

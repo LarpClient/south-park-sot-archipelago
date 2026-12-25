@@ -104,6 +104,7 @@ fn popup(group: u8, config: &Config) -> (u8, &'static str, Vec<Item>) {
             toggle(Id::Sent, "Wysłane itemy", config.sent),
             item(Id::Count, "Długość list", Control::Slider(count_position(config.count), 2, match config.count { 3 => "3", 8 => "8", _ => "5" })),
         ]),
+        3 => (3, "Auto-equip", vec![qol(config, 17), qol(config, 18), qol(config, 16), qol(config, 20)]),
         _ => (2, "Powiadomienia", vec![qol(config, 6), qol(config, 3)]),
     }
 }
@@ -174,8 +175,9 @@ fn shop(offset: usize, hud: &Hud) -> Vec<Section> {
 
 /// Lista w dwóch kolumnach z przyciskiem "Następne".
 fn list(title: &'static str, offset: usize, mut rows: Vec<Item>) -> Vec<Section> {
-    let per_page = 2 * COLUMN;
     let total = rows.len();
+    // z przyciskiem "Następne" mieści się o jeden wiersz mniej
+    let per_page = if total > 2 * COLUMN { 2 * COLUMN - 1 } else { 2 * COLUMN };
     let start = if offset < total { offset } else { 0 };
     let mut shown: Vec<Item> = rows.drain(start..total.min(start + per_page)).collect();
     if shown.is_empty() {
@@ -194,7 +196,7 @@ pub fn page(cursor: Cursor, config: &Config, hud: &Hud) -> Menu {
     let sections = match page {
         0 => settings(config),
         1 => vec![
-            Section { title: "GRA", column: 0, wide: false, items: vec![qol(config, 1), qol(config, 2), qol(config, 5), qol(config, 10), qol(config, 13), qol(config, 14)] },
+            Section { title: "GRA", column: 0, wide: false, items: vec![qol(config, 1), qol(config, 2), qol(config, 5), qol(config, 10), qol(config, 13), qol(config, 14), gear(qol(config, 19), 3)] },
             Section { title: "WALKA", column: 1, wide: false, items: vec![
                 qol(config, 12),
                 item(Id::Speed, "Tempo walki", Control::Slider(config.speed % 4, 3, ["1x", "1.25x", "1.5x", "2x"][config.speed as usize % 4])),
@@ -263,6 +265,11 @@ pub fn help(id: Id) -> (&'static str, &'static str) {
         Id::Qol(13) => ("Szybki alt-tab bez czarnego ekranu. Zmiana działa od następnego uruchomienia gry.", "Instant alt-tab. Applies on next start."),
         Id::Qol(14) => ("Krótkie kliknięcie spacji działa jak przytrzymanie, więc scenka od razu znika. Poza walką.", "A tap on space counts as holding it, so cutscenes skip at once. Not in fights."),
         Id::Qol(15) => ("W walce panel w rogu się zwija, żeby nie zasłaniał. Po walce wraca.", "The corner panel folds away during fights and comes back after."),
+        Id::Qol(16) => ("Auto-equip zakłada też rzeczy, na które masz za niski poziom. Wyłączone: czeka, aż awansujesz.", "Auto-equip also wears gear above your level. Off: it waits until you level up."),
+        Id::Qol(17) => ("Auto-equip zmienia broń w ręku i dystansową.", "Auto-equip changes melee and ranged weapons."),
+        Id::Qol(18) => ("Auto-equip zmienia głowę, tułów i ręce.", "Auto-equip changes head, torso and hands."),
+        Id::Qol(19) => ("Zakłada najwyższy poziomem sprzęt, jaki masz - też ze sklepu.", "Wears the highest-level gear you own, shop buys too."),
+        Id::Qol(20) => ("Włączone: auto-equip cofa Twoje ręczne zmiany. Wyłączone: zakłada nową rzecz raz i daje spokój.", "On: auto-equip undoes your changes. Off: it wears each new item once and leaves you be."),
         Id::Speed => ("Przyspiesza grę tylko w czasie walki. Refleks i QTE też robią się szybsze.", "Speeds the game up in combat only. Quick-time events get faster too."),
         Id::KeyHint(_) | Id::Hint(_) => ("Dwa kliknięcia proszą serwer o podpowiedź, gdzie to leży.", "Two clicks ask the server where it is."),
         Id::Status => ("Pobiera od serwera postęp całej drużyny.", "Fetches the whole team's progress."),
@@ -322,7 +329,7 @@ pub fn press(cursor: &mut Cursor, index: usize, config: &mut Config, hud: &Hud) 
         Id::Toasts => config.toasts = !config.toasts,
         Id::Qol(i) => config.qol[i] = !config.qol[i],
         Id::Next => {
-            let step = if matches!(cursor.page % PAGES.len(), 8 | 11) { COLUMN - 1 } else { 2 * COLUMN };
+            let step = if matches!(cursor.page % PAGES.len(), 8 | 11) { COLUMN - 1 } else { 2 * COLUMN - 1 };
             cursor.offset += step;
             let total = match cursor.page % PAGES.len() { 2 => hud.regions.len(), 3 => hud.history.len(), 4 => hud.wanted.len(), 6 => hud.keys.len(), 8 => hud.shop.len(), 9 => hud.tasks.len(), 10 => hud.effects.len(), 11 => hud.upgrades.len(), _ => hud.team.len() + 1 };
             if cursor.offset >= total {

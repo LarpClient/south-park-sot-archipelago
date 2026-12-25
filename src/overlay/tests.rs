@@ -100,7 +100,7 @@ fn menu_clicks() {
     let next = menu(cursor, &config, &hud).items().len() - 1;
     press(&mut cursor, next, &mut config, &hud);
     assert_eq!(press(&mut cursor, 0, &mut config, &hud), None);
-    assert_eq!(press(&mut cursor, 0, &mut config, &hud), Some("!hint Item 16".to_string()));
+    assert_eq!(press(&mut cursor, 0, &mut config, &hud), Some("!hint Item 15".to_string()));
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn every_option_has_a_description_and_lists_scroll() {
         for item in menu(Cursor { page, ..Cursor::default() }, &config, &hud).items() {
             assert!(!help(item.id).0.is_empty() && !help(item.id).1.is_empty(), "{}", item.label);
         }
-        for popup in 0..3 {
+        for popup in 0..4 {
             for item in menu(Cursor { page, popup: Some(popup), ..Cursor::default() }, &config, &hud).items() {
                 assert!(!help(item.id).0.is_empty(), "{}", item.label);
             }

@@ -27,11 +27,17 @@ pub fn set(percent: u32) {
 
 fn factor() -> u64 {
     let percent = FACTOR.load(SeqCst);
-    if percent > 100 && unsafe { GetTickCount64() }.saturating_sub(SEEN.load(SeqCst)) < 1500 {
+    if percent > 100 && alive(unsafe { GetTickCount64() }.saturating_sub(SEEN.load(SeqCst)), crate::frame::level_recent()) {
         u64::from(percent)
     } else {
         100
     }
+}
+
+/// Czy wierzyć, że walka trwa. W walce skrypty potrafią milczeć po kilka sekund, więc sama cisza nie
+/// kończy przyspieszenia (inaczej tempo skakało). Kończy je mod (koniec walki) albo powrót na mapę.
+fn alive(silence_ms: u64, on_map: bool) -> bool {
+    silence_ms < 1500 || !on_map && silence_ms < 180_000
 }
 
 /// Zegar pokazywany grze. Resztę z dzielenia trzymamy, żeby małe skoki nie ginęły.
@@ -121,4 +127,13 @@ fn clock_speeds_up_only_when_asked_and_never_goes_back() {
     assert_eq!(Clock::advance(&mut state, 1104, 100, mask), 1205, "male skoki sie sumuja");
     assert_eq!(Clock::advance(&mut state, 1090, 100, mask), 1205, "wstecz nie idziemy");
     assert_eq!(Clock::advance(&mut state, 1114, 100, mask), 1215);
+}
+
+#[cfg(test)]
+#[test]
+fn combat_speed_survives_quiet_turns_but_not_the_map() {
+    assert!(alive(100, true));
+    assert!(alive(20_000, false));
+    assert!(!alive(2000, true));
+    assert!(!alive(200_000, false));
 }

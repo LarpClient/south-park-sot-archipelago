@@ -22,7 +22,7 @@ South Park The Stick of Truth:
   chest_loot: archipelago_item  # archipelago_item (podpisana rzecz w środku) / small_extra / vanilla
   chest_extra_items: 2         # ile dodatkowych rzeczy może wylosować skrzynka (0-4); 2 = razem od 1 do 3
   # --- przedmioty ---
-  auto_equip: false             # najnowsza broń, łuk i część zbroi zakładają się same i nie da się ich zdjąć
+  auto_equip: false             # najnowsza broń, łuk i część zbroi zakładają się same (potem możesz zmienić)
   obtainable_gear_only: false   # losuj tylko sprzęt, który da się zdobyć w zwykłej grze (bez DLC i testowych)
   gear_items: 0                 # konkretne (nielosowane) stroje i bronie (0-100)
   random_weapons: 77            # losowa broń ze wszystkich 77 w grze (0-77)

@@ -273,16 +273,19 @@ fn main() {
 
     // Auto-equip: zakłada posiadane, nie tyka brakujących, po zdjęciu zakłada znowu.
     OWNED.lock().unwrap().push("costume_hat".to_string());
-    std::fs::write(next_to_exe.with_file_name("sp_ap_equip.txt"), "costume_hat\nwpn_missing\n").unwrap();
+    std::fs::write(next_to_exe.with_file_name("sp_ap_equip.txt"), "costume_hat head 1\nwpn_missing melee 1\n").unwrap();
+    // dwie rundy: z blokadą zakłada znowu po zdjęciu
+    std::fs::write(next_to_exe.with_file_name("sp_ap_overlay.ini"), "equip_lock=1\n").unwrap();
     for round in 0..2 {
         WORN.lock().unwrap().clear();
         for _ in 0..2 {
-            std::thread::sleep(std::time::Duration::from_millis(600));
+            std::thread::sleep(std::time::Duration::from_millis(1600));
             pump(amx.as_ptr(), params.as_ptr());
         }
         assert_eq!(WORN.lock().unwrap()[..], ["costume_hat"], "auto-equip, runda {round}");
     }
     std::fs::remove_file(next_to_exe.with_file_name("sp_ap_equip.txt")).unwrap();
+    std::fs::remove_file(next_to_exe.with_file_name("sp_ap_overlay.ini")).unwrap();
 
     // Efekt czeka, aż zacznie się walka, i wchodzi raz.
     std::fs::write(next_to_exe.with_file_name("sp_ap_effects.txt"), "se_bleeding_player\n").unwrap();
@@ -299,7 +302,7 @@ fn main() {
     assert_eq!(OTHER.lock().unwrap().last().map(String::as_str), Some("effect se_bleeding_player"));
 
     // W trakcie walki auto-equip nic nie przebiera.
-    std::fs::write(next_to_exe.with_file_name("sp_ap_equip.txt"), "costume_hat\n").unwrap();
+    std::fs::write(next_to_exe.with_file_name("sp_ap_equip.txt"), "costume_hat head 1\n").unwrap();
     WORN.lock().unwrap().clear();
     std::thread::sleep(std::time::Duration::from_millis(600));
     pump(amx.as_ptr(), params.as_ptr());
@@ -400,6 +403,7 @@ fn main() {
     HEALTH.store(50f64.to_bits(), std::sync::atomic::Ordering::SeqCst);
     step();
     std::fs::write(next_to_exe.with_file_name("sp_ap_kill.txt"), "1").unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(3)); // cudza śmierć czeka chwilę od początku walki
     step();
     assert_eq!(f64::from_bits(HEALTH.load(std::sync::atomic::Ordering::SeqCst)), 0.0);
     step();

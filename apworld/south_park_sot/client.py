@@ -72,12 +72,12 @@ class Commands(ClientCommandProcessor):
 
 
     def _cmd_unlock(self, *name: str) -> bool:
-        """Awaryjnie odblokuj, gdyby fabuła stanęła: /unlock sonda|pyl|dragonshout|cup|got|serowy|klucze|nazwa klucza"""
+        """Awaryjnie odblokuj, gdyby fabuła stanęła: /unlock sonda|pyl|dragonshout|cup|got|serowy|maska|klucze|nazwa klucza"""
         wanted = " ".join(name).lower()
         found = ([KEY_WORDS[wanted]] if wanted in KEY_WORDS
                  else [n for n in [*ABILITIES, *KEYS] if wanted and wanted in n.lower()])
         if len(found) != 1:
-            logger.info("Podaj jedno z: sonda, pyl, dragonshout, cup, got, serowy, klucze albo dokładniej nazwę klucza, np. garaz cartmana")
+            logger.info("Podaj jedno z: sonda, pyl, dragonshout, cup, got, serowy, maska, klucze albo dokładniej nazwę klucza, np. garaz cartmana")
             return False
         if not self.ctx.game_dir or not self.ctx.ready:
             logger.info("Najpierw połącz się z serwerem.")
@@ -184,6 +184,7 @@ class SouthParkContext(CommonContext):
         self.cleared = None
         self.game_texts = None
         self.titles = None
+        self.levels = None
         self.real_chests = {}
         self.inchest = set()
         self.resent = False
@@ -235,6 +236,21 @@ class SouthParkContext(CommonContext):
                 logger.info(f"Nie odczytałem nazw przedmiotów: {e}")
         return self.titles
 
+    def item_levels(self) -> dict:
+        """nazwa sprzętu -> poziom, którego gra od Ciebie wymaga"""
+        if self.levels is None:
+            self.levels = {}
+            try:
+                table = loot.read_entry(os.path.join(self.game_dir, "data_archive.oaf"), loot.BLUEPRINTS)
+                found = {}
+                for i in range(struct.unpack_from("<I", table, 44)[0]):
+                    record = struct.unpack_from("<22I", table, 22376 + 88 * i)
+                    found[record[0]] = record[17]
+                self.levels = {name: found[texts.lookup3(name)] for name in SLOTS if texts.lookup3(name) in found}
+            except (OSError, ValueError, struct.error) as e:
+                logger.info(f"Nie odczytałem poziomów sprzętu: {e}")
+        return self.levels
+
     def game_running(self) -> bool:
         """DLL co kilka sekund zapisuje czas gry - świeży plik znaczy, że gra chodzi."""
         try:
@@ -282,7 +298,8 @@ class SouthParkContext(CommonContext):
         super().on_deathlink(data)
         if self.game_dir:
             self.write("sp_ap_kill.txt", f"{data.get('time', time.time())}\n")
-            self.say(f"DeathLink: {data.get('source', '?')} {self.t('nie żyje', 'died')}!", True)
+            when = self.t("W walce padniesz, na mapie cofniesz się do punktu kontrolnego.", "In a fight you go down, on the map you return to the checkpoint.")
+            self.say(f"DeathLink: {data.get('source', '?')} {self.t('nie żyje', 'died')}! {when}", True)
 
     async def server_auth(self, password_requested: bool = False):
         if password_requested and not self.password:
@@ -370,7 +387,7 @@ class SouthParkContext(CommonContext):
             for name in ("sp_ap_checks.txt", "sp_ap_items.txt", "sp_ap_done.txt", "sp_ap_goal.txt", "sp_ap_msg.txt", "sp_ap_area.txt", "sp_ap_hud.txt",
                          "sp_ap_forced.txt", "sp_ap_block.txt",
                          "sp_ap_cmd.txt", "sp_ap_resend",
-                         "sp_ap_picks.txt", "sp_ap_equip.txt", "sp_ap_effects.txt",
+                         "sp_ap_picks.txt", "sp_ap_equip.txt", "sp_ap_worn.txt", "sp_ap_seen.txt", "sp_ap_effects.txt",
                          "sp_ap_kill.txt", "sp_ap_died.txt", "sp_ap_shop.txt", "sp_ap_bonus.txt", "sp_ap_stats.txt", "sp_ap_tasks.txt", "sp_ap_fights.txt", "sp_ap_labels.txt"):
                 self.remove(name)
             # Panel ustawiamy z YAML-a raz na rozgrywkę; potem rządzą zmiany z gry.
@@ -425,8 +442,13 @@ class SouthParkContext(CommonContext):
             return  # najpierw musimy wiedzieć, co leży w skrzynkach
         queue = feed.item_lines(received, forced, GRANTS, self.picker(key), places, set() if self.resent else self.inchest)
         self.write("sp_ap_items.txt", "\n".join([key, *queue]) + "\n")
-        worn = feed.latest_per_slot(queue, SLOTS) if self.slot_data.get("auto_equip") else []
-        self.write("sp_ap_equip.txt", "".join(f"{name}\n" for name in worn))
+        worn = feed.equip_lines(queue, SLOTS, self.item_levels()) if self.slot_data.get("auto_equip") else []
+        self.write("sp_ap_equip.txt", "".join(f"{line}\n" for line in worn))
+        if self.slot_data.get("auto_equip"):
+            self.write("sp_ap_autoequip", "1\n")
+        else:
+            self.remove("sp_ap_autoequip")
+        self.write("sp_ap_gear.txt", "".join(f"{line}\n" for line in feed.best_lines(SLOTS, self.item_levels())))
         names = received + [name for _, name in forced]
         await self.run_game_commands()
         if self.slot_data.get("death_link") and self.read("sp_ap_died.txt"):

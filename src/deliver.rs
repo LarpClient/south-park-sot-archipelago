@@ -294,35 +294,103 @@ fn say(text: &str) {
     }
 }
 
+/// Czekamy chwilę od początku walki (w trakcie wstępu gra potrafi nadpisać życie).
+const DEATH_DELAY: Duration = Duration::from_secs(3);
+/// Tyle razy próbujemy, zanim uznamy, że gra nie pozwala.
+const DEATH_TRIES: u32 = 6;
+
+#[derive(Debug, PartialEq)]
+enum Death {
+    Wait,
+    Kill,
+    Done,
+    GiveUp,
+}
+
+/// Co zrobić z cudzą śmiercią: `health` to życie gracza, `fight` to czas od początku walki.
+fn death_step(health: Option<f64>, fight: Duration, tries: u32) -> Death {
+    match health {
+        _ if fight < DEATH_DELAY => Death::Wait,
+        None => Death::Wait,
+        Some(now) if now <= 0.0 && tries > 0 => Death::Done,
+        Some(now) if now <= 0.0 => Death::Wait, // już leżysz z innego powodu: zabijemy po podniesieniu
+        Some(_) if tries >= DEATH_TRIES => Death::GiveUp,
+        Some(_) => Death::Kill,
+    }
+}
+
 /// DeathLink: cudzą śmierć wykonujemy w walce, a własny upadek zgłaszamy klientowi.
 /// Życie to liczba zmiennoprzecinkowa (64-bitowa komórka).
 unsafe fn death_link(amx: usize) {
-    struct State { dead: bool, quiet_until: Option<Instant> }
-    static STATE: Mutex<State> = Mutex::new(State { dead: false, quiet_until: None });
+    struct State { dead: bool, tries: u32, quiet_until: Option<Instant> }
+    static STATE: Mutex<State> = Mutex::new(State { dead: false, tries: 0, quiet_until: None });
     let on = file("sp_ap_deathlink").is_some_and(|p| p.exists());
-    if !on || !in_combat(amx) {
+    if !on {
         return;
     }
     let Ok(mut state) = STATE.lock() else { return };
+    // Śmierć sprzed dawna (gra była wyłączona) już nas nie dotyczy.
+    if let Some(path) = file("sp_ap_kill.txt") {
+        let old = path.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if old.is_some_and(|age| age > Duration::from_secs(600)) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    if !in_combat(amx) {
+        // Na mapie nie da się paść, więc "śmierć" to cofnięcie do ostatniego punktu kontrolnego.
+        let Some(path) = file("sp_ap_kill.txt").filter(|p| p.exists()) else { return };
+        static WARP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let warp = *WARP.get_or_init(|| crate::damage::native("warp_back_to_checkpoint").unwrap_or(0));
+        // plik usuwamy przed wywołaniem: jakby coś poszło źle, nie wróci w kółko
+        if warp == 0 || std::fs::remove_file(path).is_err() {
+            return;
+        }
+        state.tries = 0;
+        state.quiet_until = Some(Instant::now() + Duration::from_secs(60));
+        crate::log("deathlink: cofam do punktu kontrolnego");
+        say("DeathLink: giniesz razem z ekipą - wracasz do punktu kontrolnego!");
+        let params = [0u64];
+        call(warp, amx, params.as_ptr());
+        return;
+    }
     let Some(player) = with_name("object_get_by_tag", amx, "_player_1", &[], &[]).filter(|&h| h != 0) else { return };
+    let current = health("health_get_current", amx, player);
     let kill = file("sp_ap_kill.txt").filter(|p| p.exists());
     if let Some(path) = kill {
-        let set = crate::original("health_set_current");
-        if set != 0 && std::fs::remove_file(path).is_ok() {
-            state.quiet_until = Some(Instant::now() + Duration::from_secs(30)); // nie odsyłamy cudzej śmierci
-            let params = [16u64, player, 0.0f64.to_bits()];
-            call(set, amx, params.as_ptr());
-            crate::log("deathlink: zabity przez ekipe");
+        let fight = FIGHT.lock().ok().and_then(|f| f.as_ref().and_then(|f| f.since)).map_or(Duration::ZERO, |t| t.elapsed());
+        match death_step(current, fight, state.tries) {
+            Death::Wait => {}
+            Death::Kill => {
+                let set = crate::original("health_set_current");
+                if set == 0 {
+                    return;
+                }
+                state.tries += 1;
+                state.quiet_until = Some(Instant::now() + Duration::from_secs(60)); // nie odsyłamy cudzej śmierci
+                let params = [16u64, player, 0.0f64.to_bits()];
+                call(set, amx, params.as_ptr());
+                let after = health("health_get_current", amx, player);
+                crate::log(&format!("deathlink: proba {}, zycie {current:?} -> {after:?}", state.tries));
+            }
+            Death::Done => {
+                state.tries = 0;
+                state.quiet_until = Some(Instant::now() + Duration::from_secs(30));
+                let _ = std::fs::remove_file(path);
+                say("DeathLink: padasz razem z ekipą!");
+                crate::log("deathlink: zabity przez ekipe");
+            }
+            Death::GiveUp => {
+                // zostawiamy plik: po walce i tak cofniemy do punktu kontrolnego
+                if state.tries == DEATH_TRIES {
+                    state.tries += 1;
+                    crate::log("deathlink: w walce sie nie dalo, czekam na koniec walki");
+                }
+            }
         }
+        state.dead = current.is_some_and(|now| now <= 0.0);
         return;
     }
-    let get = crate::original("health_get_current");
-    if get == 0 {
-        return;
-    }
-    let params = [8u64, player];
-    let health = f64::from_bits(call(get, amx, params.as_ptr()));
-    let dead = health <= 0.0;
+    let dead = current.is_some_and(|now| now <= 0.0);
     if dead && !state.dead && state.quiet_until.is_none_or(|t| Instant::now() > t) {
         if let Some(path) = file("sp_ap_died.txt") {
             let _ = std::fs::write(path, "1\n");
@@ -493,30 +561,223 @@ const OUTFITS: [&str; 6] = [
 /// odpuszczamy tę rzecz na minutę, żeby nie wołać w kółko.
 unsafe fn auto_equip(amx: usize) {
     static REFUSED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
-    let Some(list) = file("sp_ap_equip.txt").and_then(|p| std::fs::read_to_string(p).ok()) else { return };
-    if in_combat(amx) {
+    let settings = file("sp_ap_overlay.ini").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let is = |line: &str| settings.lines().any(|l| l.trim() == line);
+    // "najmocniejsze, co masz" patrzy na cały sprzęt (także ze sklepów); inaczej tylko na to z Archipelago
+    let best = is("equip_best=1");
+    if !best {
+        return unsafe { newest(amx, &settings) };
+    }
+    let Some(list) = file("sp_ap_gear.txt").and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+    if list.is_empty() || in_combat(amx) {
         return; // zmiana sprzętu w środku walki to proszenie się o kłopoty
     }
-    // Zadania każą założyć strój gota albo serowy - wtedy niczego nie przebieramy.
-    if OUTFITS.iter().any(|name| invoke("item_is_equipped", amx, name, &[]).is_some_and(|v| v != 0)) {
+    if !scan_due() {
         return;
     }
+    // Zadania każą założyć strój gota albo serowy - wtedy nie przebieramy ubrań (broń dalej tak).
+    let dressed = OUTFITS.iter().any(|name| invoke("item_is_equipped", amx, name, &[]).is_some_and(|v| v != 0));
+    let (weapons, armor) = (!is("equip_weapons=0"), !is("equip_armor=0") && !dressed);
     let Ok(mut refused) = REFUSED.lock() else { return };
     refused.retain(|(_, t)| t.elapsed() < Duration::from_secs(60));
-    for name in list.lines().filter(|n| !n.is_empty() && n.len() < BUFFER - 1) {
-        if refused.iter().any(|(n, _)| n == name)
-            || invoke("has_item", amx, name, &[]).is_none_or(|v| v == 0)
-            || invoke("item_is_equipped", amx, name, &[]) != Some(0)
-        {
+    // poziom liczy się, chyba że wyłączysz to w menu; gdy gra go nie poda, nie zgadujemy
+    let level = if is("equip_any_level=1") { None } else { player_level(amx) };
+    let mut filled: Vec<&str> = Vec::new();
+    let locked = is("equip_lock=1");
+    let mut done = file("sp_ap_worn.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    for (name, slot, needed) in list.lines().filter_map(equip_line) {
+        let wanted = if is_weapon(slot) { weapons } else { armor };
+        if !wanted || filled.contains(&slot) || refused.iter().any(|(n, _)| n == name) {
+            continue;
+        }
+        if !may_wear(needed, level) {
+            continue;
+        }
+        if invoke("has_item", amx, name, &[]).is_none_or(|v| v == 0) {
+            continue;
+        }
+        filled.push(slot); // pierwsza pasująca w slocie to ta właściwa
+        // Każdą rzecz zakładamy raz: potem rządzisz Ty (chyba że włączysz blokadę).
+        if !locked && handled(&done, slot, name) {
+            continue;
+        }
+        if invoke("item_is_equipped", amx, name, &[]) != Some(0) {
+            remember(&mut done, slot, name);
             continue;
         }
         invoke("equip_item", amx, name, &[]);
-        crate::log(&format!("zakladam: {name}"));
+        crate::log(&format!("zakladam: {name} (poziom {needed}, Twoj {level:?})"));
         if invoke("item_is_equipped", amx, name, &[]) == Some(0) {
+            note(name, "gra nie pozwolila zalozyc");
             refused.push((name.to_string(), Instant::now()));
+        } else {
+            remember(&mut done, slot, name);
         }
         return; // jedna rzecz na obieg
     }
+}
+
+/// sp_ap_worn.txt: "slot nazwa" - co auto-equip ostatnio obsłużył w każdym slocie.
+fn handled(done: &str, slot: &str, name: &str) -> bool {
+    done.lines().any(|l| l.split_once(' ') == Some((slot, name)))
+}
+
+fn updated(done: &str, slot: &str, name: &str) -> String {
+    let mut lines: Vec<&str> = done.lines().filter(|l| l.split_once(' ').map(|p| p.0) != Some(slot)).collect();
+    let line = format!("{slot} {name}");
+    lines.push(&line);
+    lines.iter().map(|l| format!("{l}\n")).collect()
+}
+
+fn remember(done: &mut String, slot: &str, name: &str) {
+    if handled(done, slot, name) {
+        return;
+    }
+    *done = updated(done, slot, name);
+    if let Some(path) = file("sp_ap_worn.txt") {
+        let _ = std::fs::write(path, done.as_bytes());
+    }
+}
+
+/// Pełny przegląd sprzętu to kilkaset pytań do gry, więc nie częściej niż co 3 sekundy.
+fn scan_due() -> bool {
+    static AT: Mutex<Option<Instant>> = Mutex::new(None);
+    let Ok(mut at) = AT.lock() else { return false };
+    if at.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+        return false;
+    }
+    *at = Some(Instant::now());
+    true
+}
+
+type Gear<'a> = (&'a str, &'a str, u32);
+
+/// Co założyć spośród świeżo zdobytych. `owned` to sprzęt w ekwipunku, `seen` - to, co już widzieliśmy.
+/// Zwraca rzecz do założenia (najlepszą z nowych, na którą masz poziom) i nową listę widzianych.
+/// Rzeczy na wyższy poziom zostają "nowe", aż awansujesz albo w tym slocie trafi się coś nowszego.
+fn pick_new<'a>(owned: &[Gear<'a>], seen: &[&str], level: Option<u32>, wanted: impl Fn(&str) -> bool) -> (Option<Gear<'a>>, Vec<&'a str>) {
+    let fresh = |g: &Gear| !seen.contains(&g.0);
+    let chosen = owned.iter().filter(|g| fresh(g) && wanted(g.1) && may_wear(g.2, level)).max_by_key(|g| g.2).copied();
+    let now_seen = owned
+        .iter()
+        .filter(|g| !fresh(g) || !wanted(g.1) || chosen.is_some_and(|c| c.1 == g.1))
+        .map(|g| g.0)
+        .collect();
+    (chosen, now_seen)
+}
+
+/// Zwykły auto-equip: zakłada to, co zdobyłeś ostatnio - obojętnie skąd (serwer, skrzynka, sklep).
+unsafe fn newest(amx: usize, settings: &str) {
+    let is = |line: &str| settings.lines().any(|l| l.trim() == line);
+    let read = |name: &str| file(name).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let from_server = read("sp_ap_equip.txt");
+    // włączone w YAML-u: klient zostawia znacznik (starszy - tylko niepustą listę)
+    if !file("sp_ap_autoequip").is_some_and(|p| p.exists()) && from_server.is_empty() {
+        return;
+    }
+    let all = Some(read("sp_ap_gear.txt")).filter(|t| !t.is_empty()).unwrap_or_else(|| from_server.clone());
+    if all.is_empty() || in_combat(amx) || !scan_due() {
+        return;
+    }
+    let owned: Vec<Gear> = all
+        .lines()
+        .filter_map(equip_line)
+        .filter(|g| invoke("has_item", amx, g.0, &[]).is_some_and(|v| v != 0))
+        .collect();
+    if owned.is_empty() {
+        return; // ładowanie albo menu - nie zapominamy, co już widzieliśmy
+    }
+    let level = if is("equip_any_level=1") { None } else { player_level(amx) };
+    let dressed = OUTFITS.iter().any(|name| invoke("item_is_equipped", amx, name, &[]).is_some_and(|v| v != 0));
+    let (weapons, armor) = (!is("equip_weapons=0"), !is("equip_armor=0") && !dressed);
+    let mut done = read("sp_ap_worn.txt");
+    let seen_file = file("sp_ap_seen.txt");
+    let stored = seen_file.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
+    // Pierwszy raz: to, co już masz, nie jest nowością - poza ostatnimi rzeczami z serwera.
+    let latest = newest_per_slot(&from_server);
+    let seen: Vec<&str> = match &stored {
+        Some(text) => text.lines().collect(),
+        None => owned.iter().map(|g| g.0).filter(|name| !latest.contains(name)).collect(),
+    };
+    let (chosen, now_seen) = pick_new(&owned, &seen, level, |slot| if is_weapon(slot) { weapons } else { armor });
+    let text: String = now_seen.iter().map(|name| format!("{name}\n")).collect();
+    if let Some(path) = &seen_file {
+        if stored.as_deref() != Some(text.as_str()) {
+            let _ = std::fs::write(path, &text);
+        }
+    }
+    if let Some((name, slot, needed)) = chosen {
+        if invoke("item_is_equipped", amx, name, &[]) == Some(0) {
+            invoke("equip_item", amx, name, &[]);
+            crate::log(&format!("zakladam nowe: {name} (poziom {needed}, Twoj {level:?})"));
+            if invoke("item_is_equipped", amx, name, &[]) == Some(0) {
+                note(name, "gra nie pozwolila zalozyc");
+            }
+        }
+        remember(&mut done, slot, name);
+    } else if is("equip_lock=1") {
+        // blokada: to, co auto-equip założył ostatnio, wraca na miejsce
+        for (slot, name) in done.lines().filter_map(|l| l.split_once(' ')) {
+            let wanted = if is_weapon(slot) { weapons } else { armor };
+            if wanted && owned.iter().any(|g| g.0 == name) && invoke("item_is_equipped", amx, name, &[]) == Some(0) {
+                invoke("equip_item", amx, name, &[]);
+                return;
+            }
+        }
+    }
+}
+
+/// Z listy serwera (w slocie od najnowszej) - po jednej nazwie na slot.
+fn newest_per_slot(list: &str) -> Vec<&str> {
+    let mut slots: Vec<&str> = Vec::new();
+    let mut found = Vec::new();
+    for (name, slot, _) in list.lines().filter_map(equip_line) {
+        if !slots.contains(&slot) {
+            slots.push(slot);
+            found.push(name);
+        }
+    }
+    found
+}
+
+fn is_weapon(slot: &str) -> bool {
+    slot == "melee" || slot == "ranged"
+}
+
+/// Czemu auto-equip coś pominął - raz na rzecz i powód, żeby dało się to sprawdzić w logu.
+fn note(name: &str, why: &str) {
+    static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let line = format!("auto-equip pomija {name}: {why}");
+    if let Ok(mut seen) = SEEN.lock() {
+        if !seen.contains(&line) {
+            crate::log(&line);
+            seen.push(line);
+        }
+    }
+}
+
+/// "nazwa slot poziom" z sp_ap_equip.txt
+fn equip_line(line: &str) -> Option<(&str, &str, u32)> {
+    let mut parts = line.split(' ');
+    let (name, slot) = (parts.next()?, parts.next()?);
+    let level = parts.next()?.parse().ok()?;
+    (!name.is_empty() && name.len() < BUFFER - 1).then_some((name, slot, level))
+}
+
+fn may_wear(needed: u32, level: Option<u32>) -> bool {
+    level.is_none_or(|have| needed <= have)
+}
+
+/// Poziom postaci. Skrypty gry tej funkcji nie używają, więc szukamy jej w samej grze.
+unsafe fn player_level(amx: usize) -> Option<u32> {
+    static FUNCTION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let function = *FUNCTION.get_or_init(|| crate::damage::native("player_get_level").unwrap_or(0));
+    if function == 0 {
+        return None;
+    }
+    let player = with_name("object_get_by_tag", amx, "_player_1", &[], &[]).filter(|&h| h != 0)?;
+    let params = [8u64, player];
+    Some(call(function, amx, params.as_ptr()) as u32).filter(|level| (1..=99).contains(level))
 }
 
 /// Seed, dla którego gra wczytała skrzynki przy starcie (klient zapisuje go po ich ułożeniu).
@@ -617,7 +878,47 @@ fn run(amx: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::actual_kind;
+    use super::{actual_kind, death_step, equip_line, handled, may_wear, newest_per_slot, pick_new, updated, Death};
+    use std::time::Duration;
+
+    #[test]
+    fn auto_equip_respects_the_level_unless_turned_off() {
+        assert_eq!(equip_line("wpn_x melee 11"), Some(("wpn_x", "melee", 11)));
+        assert_eq!(equip_line("wpn_x"), None);
+        assert!(!may_wear(11, Some(4)) && may_wear(11, Some(11)) && may_wear(11, None));
+    }
+
+    #[test]
+    fn auto_equip_handles_each_item_once_per_slot() {
+        let done = updated("", "head", "a");
+        assert!(handled(&done, "head", "a") && !handled(&done, "torso", "a"));
+        let done = updated(&updated(&done, "torso", "b"), "head", "c");
+        assert!(handled(&done, "head", "c") && !handled(&done, "head", "a") && handled(&done, "torso", "b"));
+    }
+
+    #[test]
+    fn auto_equip_wears_what_you_got_last() {
+        let owned = [("old", "melee", 11), ("new", "melee", 2), ("hat", "head", 9)];
+        // nowa słabsza broń wygrywa ze starą mocniejszą, bo stara nie jest nowa
+        let (chosen, seen) = pick_new(&owned, &["old"], Some(5), |_| true);
+        assert_eq!(chosen, Some(("new", "melee", 2)));
+        assert_eq!(seen, ["old", "new"], "hełm na 9 poziom czeka");
+        let (chosen, seen) = pick_new(&owned, &seen, Some(9), |_| true);
+        assert_eq!((chosen, seen.len()), (Some(("hat", "head", 9)), 3));
+        assert_eq!(pick_new(&owned, &seen, Some(9), |_| true).0, None);
+        assert_eq!(newest_per_slot("b head 3\na head 1\nw melee 2\n"), ["b", "w"]);
+    }
+
+    #[test]
+    fn death_link_retries_until_the_player_is_down() {
+        let late = Duration::from_secs(10);
+        assert_eq!(death_step(Some(90.0), Duration::from_secs(1), 0), Death::Wait);
+        assert_eq!(death_step(None, late, 0), Death::Wait);
+        assert_eq!(death_step(Some(90.0), late, 0), Death::Kill);
+        assert_eq!(death_step(Some(0.0), late, 1), Death::Done);
+        assert_eq!(death_step(Some(0.0), late, 0), Death::Wait);
+        assert_eq!(death_step(Some(90.0), late, 6), Death::GiveUp);
+    }
 
     #[test]
     fn chest_items_are_given_when_the_game_had_other_chests() {

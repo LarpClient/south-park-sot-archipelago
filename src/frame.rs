@@ -33,6 +33,12 @@ pub fn level_alive() {
     LEVEL.store(unsafe { GetTickCount() }.max(1), SeqCst);
 }
 
+/// Czy poziom (mapa) przed chwilą żył.
+pub fn level_recent() -> bool {
+    let level = LEVEL.load(SeqCst);
+    level != 0 && unsafe { GetTickCount().wrapping_sub(level) } < 1000
+}
+
 pub fn remember(amx: usize) {
     THREAD.store(unsafe { GetCurrentThreadId() }, SeqCst);
     let Some(copy) = crate::read::<AMX_BYTES>(amx) else { return };

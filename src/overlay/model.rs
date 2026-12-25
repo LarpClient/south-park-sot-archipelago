@@ -79,7 +79,7 @@ pub struct Config {
     /// 0 polski, 1 angielski
     pub lang: u32,
     /// ułatwienia w kolejności z QOL
-    pub qol: [bool; 16],
+    pub qol: [bool; 21],
     /// 0..3 = 1x, 1.25x, 1.5x, 2x
     pub speed: u32,
     /// 0 Papier, 1 Komiks, 2 Retro RPG, 3 Minimal
@@ -105,13 +105,13 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { lang: 0, qol: [false, true, false, true, false, false, false, false, false, false, true, true, true, true, false, false], speed: 0, theme: 3, visible: true, progress: true, area: false, abilities: true, received: false, sent: false,
+        Config { lang: 0, qol: [false, true, false, true, false, false, false, false, false, false, true, true, true, true, false, false, false, true, true, false, false], speed: 0, theme: 3, visible: true, progress: true, area: false, abilities: true, received: false, sent: false,
                  toasts: true, count: 5, corner: 1, size: 1, opacity: 1, place: None }
     }
 }
 
 /// (klucz w sp_ap_overlay.ini, opis w menu)
-pub const QOL: [(&str, &str); 16] = [
+pub const QOL: [(&str, &str); 21] = [
     ("chest_list", "Lista skrzynek w okolicy"),
     ("backups", "Kopie zapisów (10)"),
     ("save_reminder", "Przypominaj o zapisie"),
@@ -128,6 +128,11 @@ pub const QOL: [(&str, &str); 16] = [
     ("borderless", "Okno bez ramek"),
     ("tap_skip", "Scenki: pomiń kliknięciem"),
     ("hide_in_fight", "Schowaj panel w walce"),
+    ("equip_any_level", "Auto-equip ponad poziom"),
+    ("equip_weapons", "Auto-equip: broń"),
+    ("equip_armor", "Auto-equip: pancerz"),
+    ("equip_best", "Zakładaj najmocniejsze"),
+    ("equip_lock", "Auto-equip: blokuj zmiany"),
 ];
 impl Config {
     pub fn save(&self) -> String {

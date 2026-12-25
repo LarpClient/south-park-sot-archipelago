@@ -27,6 +27,7 @@ components.append(Component("South Park SoT Client", func=launch_client, compone
                             game_name=GAME, supports_uri=True))
 
 GEAR_NAMES = {name for name, _ in GEAR}
+MASK = "Maska Przeciwgazowa"
 HOUSE = [name for chest, name, _ in LOCATIONS if chest.startswith(HOUSE_LEVELS)]
 #: tu mogą leżeć Twoje rzeczy fabularne: nazwa lokacji -> klucze potrzebne, żeby się tam dostać
 SAFE = {name: LOCKS.get(chest.split("_")[2], ()) for chest, name, missable in LOCATIONS
@@ -127,6 +128,15 @@ class SouthParkWorld(World):
             for item, spot in zip(abilities, self.random.sample(free_early, len(abilities))):
                 self.multiworld.get_location(spot, self.player).place_locked_item(item)
             abilities = []
+        # Maska leży zawsze u Ciebie w jednej z wczesnych skrzynek (bez niej ochroniarz nie przepuści).
+        if self.options.randomize_key_items:
+            mask = self.create_item(MASK)
+            free = [n for n in EARLY if self.multiworld.get_location(n, self.player).item is None]
+            if free:
+                outside = [n for n in free if n not in HOUSE]
+                self.multiworld.get_location(self.random.choice(outside or free), self.player).place_locked_item(mask)
+            else:
+                keys.append(mask)
         # "gdziekolwiek": Twoje umiejętności lądują blisko początku - u Ciebie albo na starcie u kumpla
         for item in abilities:
             self.multiworld.early_items[self.player][item.name] = 1
@@ -280,7 +290,7 @@ class SouthParkWorld(World):
     def fill_slot_data(self) -> dict:
         o = self.options
         return {"goal": o.goal.value, "goal_amount": self.goal_amount(), "chest_extra": o.chest_extra_items.value,
-            "remove_vanilla_loot": o.chest_loot.value != 2, "chest_bonus": o.chest_loot.value == 1, "abilities": self.shuffled(), "fight_checks": o.fight_checks.value, "replace_enemy_loot": bool(o.fight_checks and o.replace_enemy_loot), "key_items": self.key_items(), "gadget_safety": bool(o.gadget_safety),
+            "remove_vanilla_loot": o.chest_loot.value != 2, "chest_bonus": o.chest_loot.value == 1, "abilities": self.shuffled(), "fight_checks": o.fight_checks.value, "replace_enemy_loot": bool(o.fight_checks and o.replace_enemy_loot), "key_items": self.key_items() + ([MASK] if self.options.randomize_key_items else []), "gadget_safety": bool(o.gadget_safety),
                 "gear": self.gear_in_pool, "store_gear": self.store_gear, "gear_taken": sorted(self.gear_taken), "auto_equip": bool(o.auto_equip), "death_link": bool(o.death_link),
                 "shop_slots": o.shop_slots.value if o.shop else 0, "shop_max_price": o.shop_max_price.value, "obtainable_only": bool(o.obtainable_gear_only), "missable_warnings": bool(o.missable_warnings),
                 "panel": {"theme": o.panel_style.value, "lang": o.language.value}}

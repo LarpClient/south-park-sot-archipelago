@@ -124,6 +124,30 @@ def money_items(blueprints: bytes, types: dict) -> dict:
     return found
 
 
+#: mikstura, którą na pewno sprzedają sklepy - na jej wzór przerabiamy atrapy
+SHELF_ITEM = "item_health_potion_sm"
+
+
+def as_potions(blueprints: bytes, tokens: set, template: int) -> bytes:
+    """Sklepy w grze nie pokazują "śmieci", a atrapy to śmieci. Dostają więc wszystko od mikstury
+    poza własnym skrótem, ceną, nazwą i opisem - i stoją na półce z miksturami."""
+    data, records = bytearray(blueprints), {}
+    for i in range(struct.unpack_from("<I", blueprints, 44)[0]):
+        record = 22376 + 88 * i
+        records[struct.unpack_from("<I", blueprints, record)[0]] = record
+    if template not in records:
+        raise ValueError("brak mikstury-wzoru w bazie przedmiotów")
+    source = blueprints[records[template]:records[template] + 88]
+    for token in tokens:
+        record = records.get(token)
+        if record is None:
+            continue
+        for field in range(1, 22):
+            if field not in (3, 5, 6):
+                data[record + 4 * field:record + 4 * field + 4] = source[4 * field:4 * field + 4]
+    return bytes(data)
+
+
 def quiet_enemies(table: bytes, types: dict) -> bytes:
     """Tabele łupu przeciwników (enc_*): graty i sprzęt zamienia na "nic"."""
     data = bytearray(table)
@@ -260,7 +284,7 @@ def cheap_outfits(blueprints: bytes) -> list:
         from .keys import OUTFITS
     except ImportError:  # testy ładują ten plik bez pakietu
         return []
-    wanted = {HASH[name] for name in OUTFITS if name in HASH}
+    wanted = {HASH[name] for name in (*OUTFITS, "costume_hazmat_helmet_t01") if name in HASH}
     found = []
     for i in range(struct.unpack_from("<I", blueprints, 44)[0]):
         at = 22376 + 88 * i
@@ -390,7 +414,11 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
     prices = dict(cheap_outfits(blueprints))
     prices.update({o[0]: o[5] for o in offers})
     prices.update({row[1]: 0 for row in labels if row[2] is not None})
-    files[prices_target] = priced(blueprints, prices)
+    table_items = priced(blueprints, prices)
+    if offers:
+        from .texts import lookup3
+        table_items = as_potions(table_items, {o[0] for o in offers}, lookup3(SHELF_ITEM))
+    files[prices_target] = table_items
     if all(os.path.exists(p) and open(p, "rb").read() == data for p, data in files.items()):
         return ""
     with open(marker, "w") as f:

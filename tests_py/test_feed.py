@@ -41,11 +41,15 @@ class Feed(unittest.TestCase):
         self.assertIn(lines[0].split()[1], ["wpn_melee_axe", "wpn_hammer"])
         self.assertEqual(lines[1:], ["give wpn_ranged_toy_bow 1", "give costume_mage_torso_t01 1"])
 
-    def test_auto_equip_keeps_only_the_newest_per_slot(self):
+    def test_auto_equip_lists_newest_first_in_each_slot(self):
         slots = {"a": "head", "b": "head", "w": "melee"}
-        lines = ["give a 1", "money cash 5", "give w 1", "give b 1", "give potion 1"]
-        self.assertEqual(feed.latest_per_slot(lines, slots), ["b", "w"])
-        self.assertEqual(feed.latest_per_slot([], slots), [])
+        lines = ["give a 1", "give w 1", "chest b 1", "money cash 5"]
+        self.assertEqual(feed.equip_lines(lines, slots, {"b": 12}), ["b head 12", "a head 1", "w melee 1"])
+        self.assertEqual(feed.equip_lines([], slots), [])
+
+    def test_best_gear_goes_by_level(self):
+        self.assertEqual(feed.best_lines({"a": "head", "b": "head", "w": "melee"}, {"b": 9, "a": 2}),
+                         ["b head 9", "a head 2", "w melee 1"])
 
     def test_goals(self):
         done = ["chest_t3_1", "friend_butters", "chinpokomon_shoe", "chinpokomon_monkay"]
@@ -167,7 +171,7 @@ class Feed(unittest.TestCase):
         grants = {"Miecz": ("give", "wpn_x", 1), "Kasa": ("money", "cash", 5)}
         lines = feed.item_lines(["Miecz", "Kasa", "Miecz"], [], grants, keys=["1:10", "1:11", "2:10"], inchest={"1:10", "1:11"})
         self.assertEqual(lines, ["chest wpn_x 1", "chest cash 5", "give wpn_x 1"])
-        self.assertEqual(feed.latest_per_slot(["chest wpn_x 1"], {"wpn_x": "weapon"}), ["wpn_x"])
+        self.assertEqual(feed.equip_lines(["chest wpn_x 1"], {"wpn_x": "weapon"}), ["wpn_x weapon 1"])
         keys = {"Klucz": ("set", ("k",), 1)}
         self.assertEqual(feed.item_lines(["Klucz"], [], keys, keys=["1:9"], inchest={"1:9"}), ["chest k 1"])
 

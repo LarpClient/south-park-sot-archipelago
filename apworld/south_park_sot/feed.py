@@ -33,14 +33,23 @@ def item_lines(received: list, forced: list, grants: dict, pick=None, keys: list
     return lines
 
 
-def latest_per_slot(lines: list, slots: dict) -> list:
-    """Dla auto-equipa: ostatnia w kolejce rzecz z każdego slotu (linie jak w sp_ap_items.txt)."""
-    latest = {}
+def equip_lines(lines: list, slots: dict, levels: dict = {}) -> list:
+    """Dla auto-equipa: "nazwa slot poziom", w każdym slocie od najnowszej. DLL zakłada pierwszą, którą
+    masz i na którą masz poziom. `lines` jak w sp_ap_items.txt."""
+    found = {}
     for line in lines:
         kind, name = line.split(" ")[:2]
         if kind in ("give", "chest") and name in slots:
-            latest[slots[name]] = name
-    return [latest[slot] for slot in sorted(latest)]
+            found.pop(name, None)
+            found[name] = slots[name]
+    newest = reversed(list(found.items()))
+    return [f"{name} {slot} {levels.get(name, 1)}" for name, slot in sorted(newest, key=lambda pair: pair[1])]
+
+
+def best_lines(slots: dict, levels: dict) -> list:
+    """Cały sprzęt gry, w każdym slocie od najwyższego poziomu - do trybu "najmocniejsze, co masz"."""
+    order = sorted(slots, key=lambda name: (slots[name], -levels.get(name, 1), name))
+    return [f"{name} {slots[name]} {levels.get(name, 1)}" for name in order]
 
 
 def category(game_id: str) -> str:
@@ -111,7 +120,7 @@ def fill_shops(rng, pool: list, wanted: list, limit: int) -> list:
     return chosen
 
 
-PRETTY = {"Kostium Serowy": "Kostium serowy", "Stroj Gota": "Strój gota", "Pek Kluczy": "Pęk kluczy", "Losowa Bron": "Losowa broń", "Losowy Luk": "Losowy łuk", "Losowy Pancerz": "Losowy pancerz"}
+PRETTY = {"Kostium Serowy": "Kostium serowy", "Stroj Gota": "Strój gota", "Maska Przeciwgazowa": "Maska przeciwgazowa", "Pek Kluczy": "Pęk kluczy", "Losowa Bron": "Losowa broń", "Losowy Luk": "Losowy łuk", "Losowy Pancerz": "Losowy pancerz"}
 
 
 def _key_names() -> dict:

@@ -20,5 +20,8 @@ HIDDEN = frozenset([('store_bum', 22), ('store_bum', 23), ('store_bum', 24), ('s
 UNPLACED = ('store_rhinoplasty_jobs', 'store_elf_school_atk')
 QUEST_SHOP = QUEST_SHOP | HIDDEN | {(store, position) for store in UNPLACED for position in range(50)}
 SPOTS = [s for s in SPOTS if s not in QUEST_SHOP] + [('store_pta', 15), ('store_pta', 14), ('store_pta', 13)]
+#: maska przeciwgazowa u elfów: bez niej ochroniarz przy bramie nie przepuści (quest 102_mq10), więc
+#: nie wolno jej przelosować. Dopisana po wyliczeniu SPOTS, żeby nie przesunąć ofert w starych rozgrywkach.
+QUEST_SHOP = QUEST_SHOP | {("store_elf", 37)}
 #: sprzęt z tamtych sklepów nie bierze udziału w losowaniu, żeby nie mógł się powtórzyć
-UNPLACED_GEAR = frozenset(['costume_qzzbrsz0xeaa', 'costume_qzzc21fhdhaa', 'costume_qzze5tsirhaa', 'costume_qzzgsarwwfaa', 'costume_qzzhd32bacaa', 'wpn_qzzzzzziycsiydaa'])
+UNPLACED_GEAR = frozenset(['costume_hazmat_helmet_t01', 'costume_qzzbrsz0xeaa', 'costume_qzzc21fhdhaa', 'costume_qzze5tsirhaa', 'costume_qzzgsarwwfaa', 'costume_qzzhd32bacaa', 'wpn_qzzzzzziycsiydaa'])

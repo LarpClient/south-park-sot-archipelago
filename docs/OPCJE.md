@@ -71,7 +71,7 @@ Losuj tylko sprzęt, który da się zdobyć w zwykłej grze: bez zestawów z DLC
 ### Auto-equip (`auto_equip`)
 Wartości: true / false. Domyślnie: false.
 
-Najnowsza broń, łuk, hełm, tułów i rękawice zakładają się same i nie da się ich zdjąć. Wyłącza pułapkę z zabawkowym mieczem.
+Najnowsza broń, łuk, hełm, tułów i rękawice zakładają się same i możesz je potem zmienić (blokadę włączysz w menu w grze). Wyłącza pułapkę z zabawkowym mieczem.
 
 ### Losowy sprzęt w sklepach (`reroll_stores`)
 Wartości: true / false. Domyślnie: true.
@@ -125,7 +125,7 @@ Jaka część całej puli to bonusy: na następną walkę mocniejszy atak, mocni
 ### DeathLink (`death_link`)
 Wartości: true / false. Domyślnie: false.
 
-Gdy ktoś z ekipy (z włączonym DeathLink) zginie, giniesz w walce i Ty. Twoja śmierć zabija ich.
+Gdy ktoś z ekipy (z włączonym DeathLink) zginie, giniesz i Ty (w walce padasz, na mapie cofa Cię do punktu kontrolnego). Twoja śmierć zabija ich.
 
 ## 6. Sklep
 
