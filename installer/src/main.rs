@@ -97,6 +97,8 @@ fn uninstall(game: &Path, archipelago: Option<&Path>) -> Result<String, String> 
         for ours in [
             r"data\global\loot_system\loot_templates.ogd".to_string(),
             r"data\global\loot_system\generated_item_blueprints.ogd".to_string(),
+            r"data\global\loot_system\base_item_blueprints.ogd".to_string(),
+            r"data\gui\ic_item_lost_ring.tga".to_string(),
         ].into_iter().chain(names) {
             let file = game.join(ours);
             if file.exists() {

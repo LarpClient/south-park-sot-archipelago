@@ -3,7 +3,7 @@
 
 use std::arch::asm;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -231,7 +231,7 @@ unsafe fn labels(amx: usize) {
 }
 
 /// Ile otwartych skrzynek czeka na drobiazg dla Ciebie (opcja "Zawartość skrzynek").
-static CHESTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static CHESTS: AtomicU32 = AtomicU32::new(0);
 
 pub fn chest_opened() {
     if let Ok(mut opened) = OPENED.lock() {
@@ -581,7 +581,7 @@ unsafe fn auto_equip(amx: usize) {
     let Ok(mut refused) = REFUSED.lock() else { return };
     refused.retain(|(_, t)| t.elapsed() < Duration::from_secs(60));
     // poziom liczy się, chyba że wyłączysz to w menu; gdy gra go nie poda, nie zgadujemy
-    let level = if is("equip_any_level=1") { None } else { player_level(amx) };
+    let level = if is("equip_any_level=1") { None } else { known_level(amx) };
     let mut filled: Vec<&str> = Vec::new();
     let locked = is("equip_lock=1");
     let mut done = file("sp_ap_worn.txt").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
@@ -687,7 +687,7 @@ unsafe fn newest(amx: usize, settings: &str) {
     if owned.is_empty() {
         return; // ładowanie albo menu - nie zapominamy, co już widzieliśmy
     }
-    let level = if is("equip_any_level=1") { None } else { player_level(amx) };
+    let level = if is("equip_any_level=1") { None } else { known_level(amx) };
     let dressed = OUTFITS.iter().any(|name| invoke("item_is_equipped", amx, name, &[]).is_some_and(|v| v != 0));
     let (weapons, armor) = (!is("equip_weapons=0"), !is("equip_armor=0") && !dressed);
     let mut done = read("sp_ap_worn.txt");
@@ -699,23 +699,27 @@ unsafe fn newest(amx: usize, settings: &str) {
         Some(text) => text.lines().collect(),
         None => owned.iter().map(|g| g.0).filter(|name| !latest.contains(name)).collect(),
     };
-    let (chosen, now_seen) = pick_new(&owned, &seen, level, |slot| if is_weapon(slot) { weapons } else { armor });
-    let text: String = now_seen.iter().map(|name| format!("{name}\n")).collect();
-    if let Some(path) = &seen_file {
-        if stored.as_deref() != Some(text.as_str()) {
-            let _ = std::fs::write(path, &text);
-        }
+    let (chosen, mut now_seen) = pick_new(&owned, &seen, level, |slot| if is_weapon(slot) { weapons } else { armor });
+    if dressed {
+        // strój z zadania: nowe ubrania poczekają, aż go zdejmiesz
+        now_seen = waiting_outfit(&owned, &seen, now_seen);
     }
     if let Some((name, slot, needed)) = chosen {
         if invoke("item_is_equipped", amx, name, &[]) == Some(0) {
             invoke("equip_item", amx, name, &[]);
             crate::log(&format!("zakladam nowe: {name} (poziom {needed}, Twoj {level:?})"));
-            if invoke("item_is_equipped", amx, name, &[]) == Some(0) {
-                note(name, "gra nie pozwolila zalozyc");
+            // Gra czasem odmawia (np. w trakcie scenki) - spróbujemy jeszcze kilka razy.
+            if invoke("item_is_equipped", amx, name, &[]) == Some(0) && another_try(name) {
+                now_seen.retain(|seen| *seen != name);
             }
         }
         remember(&mut done, slot, name);
-    } else if is("equip_lock=1") {
+        save_seen(&seen_file, &stored, &now_seen);
+    } else {
+        save_seen(&seen_file, &stored, &now_seen);
+        if !is("equip_lock=1") {
+            return;
+        }
         // blokada: to, co auto-equip założył ostatnio, wraca na miejsce
         for (slot, name) in done.lines().filter_map(|l| l.split_once(' ')) {
             let wanted = if is_weapon(slot) { weapons } else { armor };
@@ -725,6 +729,33 @@ unsafe fn newest(amx: usize, settings: &str) {
             }
         }
     }
+}
+
+fn save_seen(path: &Option<PathBuf>, stored: &Option<String>, now_seen: &[&str]) {
+    let text: String = now_seen.iter().map(|name| format!("{name}\n")).collect();
+    if let Some(path) = path {
+        if stored.as_deref() != Some(text.as_str()) {
+            let _ = std::fs::write(path, &text);
+        }
+    }
+}
+
+/// Przy stroju z zadania ubrania, których jeszcze nie widzieliśmy, zostają "nowe".
+fn waiting_outfit<'a>(owned: &[Gear<'a>], seen: &[&str], now_seen: Vec<&'a str>) -> Vec<&'a str> {
+    let armor_new = |name: &str| owned.iter().any(|g| g.0 == name && !is_weapon(g.1)) && !seen.contains(&name);
+    now_seen.into_iter().filter(|name| !armor_new(name)).collect()
+}
+
+/// Czy warto jeszcze raz próbować założyć (najwyżej 5 razy na rzecz).
+fn another_try(name: &str) -> bool {
+    static TRIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let Ok(mut tries) = TRIES.lock() else { return false };
+    tries.push(name.to_string());
+    let again = tries.iter().filter(|t| *t == name).count() < 5;
+    if !again {
+        note(name, "gra nie pozwolila zalozyc");
+    }
+    again
 }
 
 /// Z listy serwera (w slocie od najnowszej) - po jednej nazwie na slot.
@@ -768,16 +799,30 @@ fn may_wear(needed: u32, level: Option<u32>) -> bool {
     level.is_none_or(|have| needed <= have)
 }
 
-/// Poziom postaci. Skrypty gry tej funkcji nie używają, więc szukamy jej w samej grze.
-unsafe fn player_level(amx: usize) -> Option<u32> {
+/// Poziom do sprawdzania sprzętu. `None` = nie ma jak go sprawdzić (nie ma funkcji w grze).
+/// Gdy funkcja jest, ale chwilowo nie odpowiada, bierzemy ostatni odczyt, a bez niego poziom 0 -
+/// auto-equip wtedy poczeka, zamiast zakładać rzeczy na wyższy poziom.
+unsafe fn known_level(amx: usize) -> Option<u32> {
+    static LAST_LEVEL: AtomicU32 = AtomicU32::new(0);
+    let (found, level) = player_level(amx);
+    if let Some(level) = level {
+        LAST_LEVEL.store(level, SeqCst);
+    }
+    found.then(|| LAST_LEVEL.load(SeqCst))
+}
+
+/// (czy funkcja jest w grze, poziom postaci). Skrypty gry jej nie używają, więc szukamy w samej grze.
+unsafe fn player_level(amx: usize) -> (bool, Option<u32>) {
     static FUNCTION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let function = *FUNCTION.get_or_init(|| crate::damage::native("player_get_level").unwrap_or(0));
     if function == 0 {
-        return None;
+        return (false, None);
     }
-    let player = with_name("object_get_by_tag", amx, "_player_1", &[], &[]).filter(|&h| h != 0)?;
+    let Some(player) = with_name("object_get_by_tag", amx, "_player_1", &[], &[]).filter(|&h| h != 0) else {
+        return (true, None);
+    };
     let params = [8u64, player];
-    Some(call(function, amx, params.as_ptr()) as u32).filter(|level| (1..=99).contains(level))
+    (true, Some(call(function, amx, params.as_ptr()) as u32).filter(|level| (1..=99).contains(level)))
 }
 
 /// Seed, dla którego gra wczytała skrzynki przy starcie (klient zapisuje go po ich ułożeniu).
@@ -878,7 +923,7 @@ fn run(amx: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{actual_kind, death_step, equip_line, handled, may_wear, newest_per_slot, pick_new, updated, Death};
+    use super::{actual_kind, death_step, equip_line, handled, may_wear, newest_per_slot, pick_new, updated, waiting_outfit, Death};
     use std::time::Duration;
 
     #[test]
@@ -907,6 +952,12 @@ mod tests {
         assert_eq!((chosen, seen.len()), (Some(("hat", "head", 9)), 3));
         assert_eq!(pick_new(&owned, &seen, Some(9), |_| true).0, None);
         assert_eq!(newest_per_slot("b head 3\na head 1\nw melee 2\n"), ["b", "w"]);
+    }
+
+    #[test]
+    fn quest_outfit_keeps_new_clothes_waiting() {
+        let owned = [("hat", "head", 1), ("axe", "melee", 1), ("old", "torso", 1)];
+        assert_eq!(waiting_outfit(&owned, &["old"], vec!["hat", "axe", "old"]), ["axe", "old"]);
     }
 
     #[test]

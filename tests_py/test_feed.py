@@ -51,6 +51,23 @@ class Feed(unittest.TestCase):
         self.assertEqual(feed.best_lines({"a": "head", "b": "head", "w": "melee"}, {"b": 9, "a": 2}),
                          ["b head 9", "a head 2", "w melee 1"])
 
+    def test_archipelago_icon_only_on_labels(self):
+        import pathlib, runpy, struct
+        icon = runpy.run_path(str(pathlib.Path(feed.__file__).with_name("icon.py")))
+        picture = icon["tga"](64)
+        self.assertEqual(len(picture), 18 + 64 * 64 * 4 + 26)
+        self.assertEqual(picture[18:22], bytes(4))  # róg przezroczysty
+        items, bases = bytearray(22376 + 88 * 2), bytearray(65816 + 88 * 795)
+        struct.pack_into("<I", items, 44, 2)
+        for i, (item, base) in enumerate(((11, 500), (12, 500))):
+            struct.pack_into("<5I", items, 22376 + 88 * i, item, 0, 0, 0, base)
+        struct.pack_into("<5I", bases, 65816, 500, 7, 1, 8, 111)
+        struct.pack_into("<5I", bases, 65816 + 88, icon["ICON_BASE"], 0, 24, 0, 222)
+        out_items, out_bases = icon["with_icon"](bytes(items), bytes(bases), [11])
+        self.assertEqual(struct.unpack_from("<I", out_items, 22376 + 16)[0], icon["ICON_BASE"])
+        self.assertEqual(struct.unpack_from("<I", out_items, 22376 + 88 + 16)[0], 500)
+        self.assertEqual(struct.unpack_from("<5I", out_bases, 65816 + 88), (icon["ICON_BASE"], 7, 1, 8, 222))
+
     def test_goals(self):
         done = ["chest_t3_1", "friend_butters", "chinpokomon_shoe", "chinpokomon_monkay"]
         self.assertEqual([feed.goal_progress(g, done) for g in (1, 2, 3)], [1, 1, 2])

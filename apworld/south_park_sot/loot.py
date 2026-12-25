@@ -148,6 +148,10 @@ def as_potions(blueprints: bytes, tokens: set, template: int) -> bytes:
     return bytes(data)
 
 
+BASES_TARGET = os.path.join("data", "global", "loot_system", "base_item_blueprints.ogd")
+ICON_TARGET = os.path.join("data", "gui", "ic_item_lost_ring.tga")
+
+
 def quiet_enemies(table: bytes, types: dict) -> bytes:
     """Tabele łupu przeciwników (enc_*): graty i sprzęt zamienia na "nic"."""
     data = bytearray(table)
@@ -352,13 +356,14 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
     target, marker = os.path.join(game_dir, TARGET), os.path.join(game_dir, MARKER)
     names_targets = [strings_target(game_dir, code) for code in LANGUAGES]
     prices_target = os.path.join(game_dir, BLUEPRINTS_TARGET)
+    bases_target, icon_target = os.path.join(game_dir, BASES_TARGET), os.path.join(game_dir, ICON_TARGET)
     ours = os.path.exists(marker)
     if os.path.exists(target) and not ours:
         return "W data\\ jest już inna tabela łupu (inny mod?) - nie ruszam." if enabled or offers or gear else ""
     if not enabled and not offers and not gear and not quiet and not labels:
         if not ours:
             return ""
-        for path in (target, *names_targets, prices_target, marker):
+        for path in (target, *names_targets, prices_target, bases_target, icon_target, marker):
             if os.path.exists(path):
                 os.remove(path)
         return "Przywróciłem zwykły łup i sklepy. Jeśli gra jest włączona, uruchom ją ponownie."
@@ -418,6 +423,19 @@ def apply(game_dir: str, enabled: bool, chests: set, offers: list = (), gear: li
     if offers:
         from .texts import lookup3
         table_items = as_potions(table_items, {o[0] for o in offers}, lookup3(SHELF_ITEM))
+    # rzeczy z Archipelago w skrzynkach mają archipelagową ikonkę
+    stickers = [row[1] for row in labels if row[2] is not None]
+    if stickers:
+        from . import icon
+        try:
+            table_items, files[bases_target] = icon.with_icon(table_items, read_entry(archive, BASES), stickers)
+            files[icon_target] = icon.tga()
+        except (ValueError, KeyError, struct.error):
+            pass  # inna wersja gry: zostaje zwykła ikonka, a skrzynki i sklepy działają
+    elif ours:
+        for path in (bases_target, icon_target):
+            if os.path.exists(path):
+                os.remove(path)
     files[prices_target] = table_items
     if all(os.path.exists(p) and open(p, "rb").read() == data for p, data in files.items()):
         return ""

@@ -1,5 +1,9 @@
 # Zmiany
 
+## 1.26.1
+- Auto-equip nie zakłada rzeczy ponad poziom, gdy gra chwilowo nie poda poziomu; strój z zadania i scenki nie "gubią" nowych rzeczy.
+- Rzeczy z Archipelago w skrzynkach mają ikonkę Archipelago.
+
 ## 1.26.0
 - DeathLink działa też poza walką: cofa do punktu kontrolnego.
 - Maska przeciwgazowa to przedmiot fabularny: przy losowaniu przedmiotów fabularnych leży we wczesnej skrzynce i da się ją zhintować (nowa rozgrywka).
